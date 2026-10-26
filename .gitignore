@@ -1,0 +1,20 @@
+# R and RStudio temporary files
+.Rhistory
+.RData
+.Rproj.user/
+
+# Local environment and credentials
+.Renviron
+.env
+.DS_Store
+
+# renv local libraries
+renv/library/
+renv/staging/
+
+# Data files
+*.xlsx
+*.xls
+*.csv
+*.rds
+*.RData
