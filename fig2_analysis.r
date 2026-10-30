@@ -1,4 +1,14 @@
+
 # fig2_analysis.r
+#
+# H1: Word-production probability increases with CDS frequency
+#     within each language.
+#
+# H2: A logistic model using log-transformed CDS frequency predicts
+#     word production better than one using untransformed frequency.
+#
+# H3: Word-production probability increases more rapidly at lower
+#     (1–10) than at higher (30–40) CDS frequencies within each language.
 
 library(tidyverse)
 library(readxl)
@@ -545,7 +555,7 @@ saveRDS(
 
 # Observed proportions, giving equal weight to each child
 observed_child_mean <- data %>%
-  mutate(prop_child = n_produced / n_words) %>%
+  mutate(prop_child = n_produced / n_words) %>% 
   group_by(language, freq) %>%
   summarise(
     prop_obs = mean(prop_child),
