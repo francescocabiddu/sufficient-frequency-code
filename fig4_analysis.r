@@ -224,16 +224,22 @@ fig4_data <- data %>%
     # Centre stage: a one-unit change represents stages 1 to 10.
     stage_c = (stage - 5.5) / 9,
     
-    # Log-transform thresholds to model proportional developmental changes.
+    # Log-transform thresholds for exploratory visualisation only.
     log_sf = log(sufficient_frequency)
   )
 
 
 # Use defined thresholds for the primary Bayesian regression.
 fig4_model_data <- fig4_data %>%
-  filter(!is.na(log_sf)) %>%
+  filter(!is.na(sufficient_frequency)) %>%
   droplevels()
 
+# SF is a positive integer; a threshold of 1 is theoretically allowed.
+stopifnot(
+  all(fig4_model_data$sufficient_frequency >= 1),
+  all(fig4_model_data$sufficient_frequency ==
+        floor(fig4_model_data$sufficient_frequency))
+)
 
 #### ---- Validate modelling dataset ---- ####
 
@@ -350,19 +356,377 @@ p_fig4_exploratory <- ggplot() +
 
 print(p_fig4_exploratory)
 
+#### ---- Examine threshold dispersion ---- ####
 
+dispersion_check <- fig4_model_data %>%
+  mutate(sf_minus1 = sufficient_frequency - 1) %>%
+  group_by(language, source, stage) %>%
+  summarise(
+    n = n(),
+    mean_count = mean(sf_minus1),
+    variance = var(sf_minus1),
+    .groups = "drop"
+  ) %>%
+  mutate(dispersion_ratio = variance / mean_count)
 
-#### ---- Bayesian model specification ---- ####
+print(
+  dispersion_check %>%
+    group_by(language, source) %>%
+    summarise(
+      median_dispersion = median(dispersion_ratio, na.rm = TRUE),
+      .groups = "drop"
+    ),
+  n = Inf
+)
 
-# Estimate language-specific developmental slopes for Child and CLASSIC,
-# accounting for repeated observations and matched child–model pairs.
-fig4_formula <- bf(
-  log_sf ~ stage_c * source * language +
+#### ---- Negative Binomial model specification ---- ####
+
+# Model integer thresholds shifted to start at zero.
+fig4_nb_data <- fig4_model_data %>%
+  mutate(sf_minus1 = as.integer(sufficient_frequency - 1))
+
+# hierarchical structure and language-specific slopes.
+fig4_nb_formula <- bf(
+  sf_minus1 ~ stage_c * source * language +
     (1 | child_id) +
     (1 + stage_c | child_source_id)
 )
 
-# Robust likelihood for extreme threshold values.
-fig4_family <- student(link = "identity")
+fig4_nb_family <- negbinomial(link = "log")
 
-print(fig4_formula)
+# Inspect the parameters requiring prior distributions.
+print(get_prior(
+  formula = fig4_nb_formula,
+  data = fig4_nb_data,
+  family = fig4_nb_family
+))
+
+#### ---- Negative Binomial priors ---- ####
+
+fig4_nb_priors <- c(
+  prior(normal(log(7), 0.7), class = "Intercept"),
+  prior(normal(0, 0.5), class = "b"),
+  prior(exponential(2), class = "sd"),
+  prior(lkj(2), class = "cor"),
+  prior(lognormal(log(5), 1), class = "shape")
+)
+
+print(validate_prior(
+  prior = fig4_nb_priors,
+  formula = fig4_nb_formula,
+  data = fig4_nb_data,
+  family = fig4_nb_family,
+  sample_prior = "only"
+))
+
+
+#### ---- Negative Binomial prior predictive checks ---- ####
+
+fit_fig4_nb_prior <- brm(
+  formula = fig4_nb_formula,
+  data = fig4_nb_data,
+  family = fig4_nb_family,
+  prior = fig4_nb_priors,
+  sample_prior = "only",
+  backend = "cmdstanr",
+  chains = 4,
+  cores = 4,
+  iter = 2000,
+  warmup = 1000,
+  seed = 1234
+)
+
+# Simulated counts represent SF - 1.
+set.seed(1234)
+nb_prior_yrep <- posterior_predict(fit_fig4_nb_prior, ndraws = 200)
+
+cat("Non-finite predictions:",
+    sum(!is.finite(nb_prior_yrep)), "\n")
+
+cat("Invalid counts:",
+    sum(nb_prior_yrep < 0 | nb_prior_yrep != floor(nb_prior_yrep), na.rm = TRUE),
+    "\n")
+
+cat("Predicted SF = 1:",
+    mean(nb_prior_yrep == 0, na.rm = TRUE), "\n")
+
+cat("Predicted SF > 100:",
+    mean(nb_prior_yrep > 99, na.rm = TRUE), "\n")
+
+
+# Compare observed and prior predictive thresholds on the original SF scale.
+print(
+  bayesplot::ppc_ecdf_overlay(
+    y = fig4_nb_data$sufficient_frequency,
+    yrep = nb_prior_yrep[1:30, ] + 1
+  ) +
+    coord_cartesian(xlim = c(1, 100))
+)
+
+#### ---- Negative Binomial prior developmental changes ---- ####
+
+# Predict population-level means at stages 1 and 10.
+nb_prior_grid <- expand_grid(
+  language = levels(fig4_nb_data$language),
+  source = levels(fig4_nb_data$source),
+  stage_c = c(-0.5, 0.5)
+)
+
+# Linear predictor on the log(SF - 1) mean scale.
+set.seed(1234)
+nb_prior_eta <- posterior_linpred(
+  fit_fig4_nb_prior,
+  newdata = nb_prior_grid,
+  re_formula = NA,
+  ndraws = 500
+)
+
+first <- seq(1, ncol(nb_prior_eta), by = 2)
+last <- first + 1
+
+# Eight developmental slopes.
+nb_prior_slopes <- nb_prior_eta[, last] - nb_prior_eta[, first]
+
+# Expected SF at stages 1 and 10, with random effects set to zero.
+nb_sf1 <- 1 + exp(nb_prior_eta[, first])
+nb_sf10 <- 1 + exp(nb_prior_eta[, last])
+
+# Percentage reductions in expected sufficient frequency.
+nb_prior_reductions <- 100 * (1 - nb_sf10 / nb_sf1)
+
+labels <- with(
+  nb_prior_grid[first, ],
+  paste(language, source, sep = " | ")
+)
+
+colnames(nb_prior_slopes) <- labels
+colnames(nb_prior_reductions) <- labels
+
+print(t(apply(
+  nb_prior_slopes, 2, quantile,
+  probs = c(0.025, 0.5, 0.975)
+)))
+
+print(t(apply(
+  nb_prior_reductions, 2, quantile,
+  probs = c(0.025, 0.5, 0.975)
+)))
+
+#### ---- Fit Negative Binomial model ---- ####
+
+source("R/fit_cached_brms.R")
+
+dir.create(
+  "objects/fig4/model_fits",
+  recursive = TRUE,
+  showWarnings = FALSE
+)
+
+# Fit the hierarchical Negative Binomial model.
+fit_fig4_nb <- fit_cached_brms(
+  formula = fig4_nb_formula,
+  data = fig4_nb_data,
+  priors = fig4_nb_priors,
+  file = "objects/fig4/model_fits/fig4_nb_primary_v1",
+  family = fig4_nb_family,
+  sample_prior = "no",
+  backend = "cmdstanr",
+  chains = 4,
+  cores = 4,
+  iter = 4000,
+  warmup = 2000,
+  seed = 1234,
+  save_pars = save_pars(all = TRUE)
+)
+
+# Inspect the fitted model.
+print(fit_fig4_nb)
+
+
+#### ---- Negative Binomial MCMC diagnostics ---- ####
+
+source("R/brms_diagnostics.R")
+
+# Overall convergence and sampler diagnostics.
+nb_diagnostics <- check_diagnostics(
+  fit_fig4_nb,
+  model_name = "Figure 4 - Negative Binomial",
+  max_treedepth = 10
+)
+
+print(nb_diagnostics)
+
+# Diagnostics for each MCMC chain.
+nb_chains <- check_chains(
+  fit_fig4_nb,
+  model_name = "Figure 4 - Negative Binomial",
+  max_treedepth = 10
+)
+
+print(nb_chains)
+
+
+#### ---- Negative Binomial posterior predictive checks ---- ####
+
+# Generate replicated datasets from the fitted model.
+set.seed(1234)
+nb_yrep <- posterior_predict(fit_fig4_nb, ndraws = 200)
+nb_observed <- fig4_nb_data$sf_minus1
+
+stopifnot(
+  ncol(nb_yrep) == length(nb_observed),
+  all(is.finite(nb_yrep))
+)
+
+# Overall distribution of sufficient frequency thresholds.
+print(
+  bayesplot::ppc_ecdf_overlay(
+    y = nb_observed + 1,
+    yrep = nb_yrep[1:30, ] + 1
+  )
+)
+
+# Compare distributions within each language and source.
+nb_groups <- interaction(
+  fig4_nb_data$language,
+  fig4_nb_data$source,
+  sep = " | ",
+  drop = TRUE
+)
+
+print(
+  bayesplot::ppc_ecdf_overlay_grouped(
+    y = nb_observed + 1,
+    yrep = nb_yrep[1:30, ] + 1,
+    group = nb_groups
+  )
+)
+
+# Check whether the model overpredicts SF = 1.
+cat("Observed proportion SF = 1:",
+    mean(nb_observed == 0), "\n")
+
+cat("Predicted proportion SF = 1 (95% interval):\n")
+print(quantile(
+  rowMeans(nb_yrep == 0),
+  c(0.025, 0.5, 0.975)
+))
+
+# Check the upper tail (SF > 30).
+cat("Observed proportion SF > 30:",
+    mean(nb_observed > 29), "\n")
+
+cat("Predicted proportion SF > 30 (95% interval):\n")
+print(quantile(
+  rowMeans(nb_yrep > 29),
+  c(0.025, 0.5, 0.975)
+))
+
+
+#### ---- Posterior predictive developmental trajectories ---- ####
+
+# Compare observed and replicated means within each stage.
+nb_stage_checks <- fig4_nb_data %>%
+  mutate(row_id = row_number()) %>%
+  group_by(language, source, stage) %>%
+  summarise(
+    rows = list(row_id),
+    observed_mean = mean(sufficient_frequency),
+    n = n(),
+    .groups = "drop"
+  ) %>%
+  mutate(
+    # Each draw represents a replicated dataset.
+    predicted_means = purrr::map(
+      rows,
+      ~ rowMeans(nb_yrep[, .x, drop = FALSE]) + 1
+    ),
+    predicted_median = purrr::map_dbl(predicted_means, median),
+    predicted_lower = purrr::map_dbl(
+      predicted_means,
+      ~ unname(quantile(.x, 0.025))
+    ),
+    predicted_upper = purrr::map_dbl(
+      predicted_means,
+      ~ unname(quantile(.x, 0.975))
+    )
+  )
+
+# Observed means and posterior predictive intervals.
+p_nb_stage <- ggplot(nb_stage_checks, aes(x = stage)) +
+  geom_ribbon(
+    aes(ymin = predicted_lower, ymax = predicted_upper),
+    fill = "lightblue",
+    alpha = 0.4
+  ) +
+  geom_line(
+    aes(y = predicted_median),
+    colour = "steelblue4",
+    linewidth = 0.8
+  ) +
+  geom_line(
+    aes(y = observed_mean),
+    colour = "black",
+    linetype = "dashed"
+  ) +
+  geom_point(
+    aes(y = observed_mean),
+    colour = "black",
+    size = 1.5
+  ) +
+  facet_grid(source ~ language) +
+  scale_x_continuous(breaks = c(1, 3, 5, 7, 10)) +
+  labs(
+    x = "Exposure stage",
+    y = "Mean sufficient frequency threshold"
+  ) +
+  theme_bw()
+
+print(p_nb_stage)
+
+
+#### ---- Posterior predictive dispersion checks ---- ####
+
+# Pooled within-stage SD for each language and source.
+pooled_stage_sd <- function(y, rows) {
+  groups <- split(y[rows], fig4_nb_data$stage[rows])
+  
+  n <- lengths(groups)
+  
+  ss <- vapply(groups, function(x) {
+    if (length(x) < 2) return(0)
+    (length(x) - 1) * var(x)
+  }, numeric(1))
+  
+  sqrt(sum(ss) / sum(pmax(n - 1, 0)))
+}
+
+# Indices of observations in each language-source group.
+nb_group_indices <- split(
+  seq_len(nrow(fig4_nb_data)),
+  nb_groups
+)
+
+# Compare observed and replicated within-stage variability.
+nb_dispersion_check <- purrr::imap_dfr(
+  nb_group_indices,
+  function(rows, group_name) {
+    
+    simulated_sd <- vapply(
+      seq_len(nrow(nb_yrep)),
+      function(i) pooled_stage_sd(nb_yrep[i, ], rows),
+      numeric(1)
+    )
+    
+    tibble(
+      group = group_name,
+      observed_sd = pooled_stage_sd(nb_observed, rows),
+      predicted_sd = median(simulated_sd),
+      lower = unname(quantile(simulated_sd, 0.025)),
+      upper = unname(quantile(simulated_sd, 0.975))
+    )
+  }
+)
+
+print(nb_dispersion_check, n = Inf)
+
