@@ -251,8 +251,8 @@ print(summary(fit_fig2_log))
 
 # Overall diagnostics
 fig2_diagnostics <- bind_rows(
-  check_diagnostics(fit_fig2_linear, "Linear"),
-  check_diagnostics(fit_fig2_log, "Logarithmic")
+  check_diagnostics(fit_fig2_linear, "Linear", max_treedepth = 12),
+  check_diagnostics(fit_fig2_log, "Logarithmic", max_treedepth = 12)
 )
 
 print(fig2_diagnostics, width = Inf)
@@ -264,8 +264,8 @@ saveRDS(
 
 # Chain-level diagnostics
 fig2_chain_diagnostics <- bind_rows(
-  check_chains(fit_fig2_linear, "Linear"),
-  check_chains(fit_fig2_log, "Logarithmic")
+  check_chains(fit_fig2_linear, "Linear", max_treedepth = 12),
+  check_chains(fit_fig2_log, "Logarithmic", max_treedepth = 12)
 )
 
 print(fig2_chain_diagnostics, n = Inf)

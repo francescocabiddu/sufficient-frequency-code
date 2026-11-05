@@ -2,7 +2,7 @@
 # Reusable MCMC diagnostics for brms models
 
 
-check_diagnostics <- function(fit, model_name, max_treedepth = 12) {
+check_diagnostics <- function(fit, model_name, max_treedepth = 10) {
   
   draws_summary <- posterior::summarise_draws(
     posterior::as_draws_array(fit)
@@ -38,7 +38,7 @@ check_diagnostics <- function(fit, model_name, max_treedepth = 12) {
 }
 
 
-check_chains <- function(fit, model_name, max_treedepth = 12) {
+check_chains <- function(fit, model_name, max_treedepth = 10) {
   
   sampler_params <- rstan::get_sampler_params(
     fit$fit,
