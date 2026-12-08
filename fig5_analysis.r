@@ -1264,8 +1264,13 @@ p_fig5_pooled <- ggplot(
     x = "Stage",
     y = "Expected sufficient frequency"
   ) +
-  theme_bw(base_size = 12) +
+  theme_bw(base_size = 14) +
   theme(
+    strip.text = element_text(size = 16),
+    axis.title = element_text(size = 16),
+    axis.text = element_text(size = 13),
+    legend.title = element_text(size = 14),
+    legend.text = element_text(size = 13),
     legend.position = "bottom",
     legend.key.width = grid::unit(2.2, "cm"),
     legend.key.height = grid::unit(0.5, "cm")
@@ -1348,6 +1353,32 @@ dir.create(
   showWarnings = FALSE
 )
 
+
+## ---- Save dataset reporting counts ---- ##
+
+fig5_counts <- list(
+  n_children = n_distinct(fig5_data$child_id),
+  n_stages = n_distinct(fig5_data$stage),
+  n_measures = n_distinct(fig5_data$measure),
+  n_bins = n_distinct(fig5_data$bin),
+  n_total = nrow(fig5_data),
+  n_defined = nrow(fig5_model_data),
+  n_undefined = sum(is.na(fig5_data$child_sufficient_frequency)),
+  pct_undefined = 100 * sum(is.na(fig5_data$child_sufficient_frequency)) /
+    nrow(fig5_data)
+)
+
+stopifnot(
+  fig5_counts$n_defined + fig5_counts$n_undefined ==
+    fig5_counts$n_total
+)
+
+print(fig5_counts)
+
+saveRDS(
+  fig5_counts,
+  file.path(fig5_report_dir, "fig5_original_frequency_85_counts.rds")
+)
 
 ## ---- H1: Pooled developmental slopes table ---- ##
 

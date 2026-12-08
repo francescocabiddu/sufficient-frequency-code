@@ -67,6 +67,21 @@ data <- data %>%
     freq_10_c = (freq - mean(freq)) / 10
   )
 
+
+# Save sample characteristics for supplementary reporting
+fig2_sample <- tibble(
+  n_observations = nrow(data),
+  n_dyads = n_distinct(data$child_id),
+  n_languages = n_distinct(data$language)
+)
+
+print(fig2_sample)
+
+saveRDS(
+  fig2_sample,
+  file.path(report_dir, "fig2_sample.rds")
+)
+
 # Inspect children and transformations
 print(data %>% distinct(language, child_id) %>% count(language))
 print(data %>%
@@ -478,35 +493,28 @@ saveRDS(
 
 #### ---- Bayesian inference: logarithmic model ---- ####
 
-# Same inferential targets as before, now using the logarithmic fit.
-# Give equal weight to each observed child within each language.
+# Fixed-effects-only predictions for each language
 pred_grid <- data %>%
-  distinct(language, child_id) %>%
+  distinct(language) %>%
   crossing(freq = c(1, 10, 30, 40)) %>%
   mutate(
     log_freq_c = log(freq) - mean(data$log_freq),
     n_words = 1L
   )
 
+# Posterior predicted probabilities with random effects set to zero
 post_prob <- posterior_epred(
   fit_fig2_log,
   newdata = pred_grid,
-  re_formula = NULL
+  re_formula = NA
 )
 
-grid_keys <- pred_grid %>% distinct(language, freq)
-
-mean_prob <- sapply(seq_len(nrow(grid_keys)), function(i) {
-  idx <- which(
-    pred_grid$language == grid_keys$language[i] &
-      pred_grid$freq == grid_keys$freq[i]
-  )
-  rowMeans(post_prob[, idx, drop = FALSE])
-})
+grid_keys <- pred_grid %>%
+  distinct(language, freq)
 
 fig2_results <- map_dfr(levels(data$language), function(lang) {
   get_p <- function(f) {
-    mean_prob[, which(
+    post_prob[, which(
       grid_keys$language == lang & grid_keys$freq == f
     )]
   }
@@ -553,21 +561,12 @@ saveRDS(
   file.path(report_dir, "fig2_inference_results.rds")
 )
 
-# Observed proportions, giving equal weight to each child
-observed_child_mean <- data %>%
-  mutate(prop_child = n_produced / n_words) %>% 
-  group_by(language, freq) %>%
-  summarise(
-    prop_obs = mean(prop_child),
-    n_children = n_distinct(child_id),
-    .groups = "drop"
-  )
-
 
 #### ---- Posterior probability curves ---- ####
 
+# Prediction grid for fixed effects only
 plot_grid <- data %>%
-  distinct(language, child_id) %>%
+  distinct(language) %>%
   crossing(freq = 1:50) %>%
   mutate(
     log_freq_c = log(freq) - mean(data$log_freq),
@@ -575,31 +574,24 @@ plot_grid <- data %>%
     n_words = 1L
   )
 
-plot_keys <- plot_grid %>% distinct(language, freq)
-
-# Average predicted probabilities across children for each posterior draw
+# Summarise fixed-effects-only posterior predictions
 summarise_probability_curves <- function(fit, ndraws = 2000) {
+  
   set.seed(1234)
+  
   draws <- posterior_epred(
     fit,
     newdata = plot_grid,
-    re_formula = NULL,
+    re_formula = NA,
     ndraws = ndraws
   )
   
-  means <- sapply(seq_len(nrow(plot_keys)), function(i) {
-    idx <- which(
-      plot_grid$language == plot_keys$language[i] &
-        plot_grid$freq == plot_keys$freq[i]
-    )
-    rowMeans(draws[, idx, drop = FALSE])
-  })
-  
-  plot_keys %>%
+  plot_grid %>%
+    select(language, freq) %>%
     mutate(
-      median = apply(means, 2, median),
-      lower = apply(means, 2, quantile, probs = 0.025),
-      upper = apply(means, 2, quantile, probs = 0.975)
+      median = apply(draws, 2, median),
+      lower = apply(draws, 2, quantile, probs = 0.025),
+      upper = apply(draws, 2, quantile, probs = 0.975)
     )
 }
 
@@ -611,10 +603,10 @@ p_fig2_log <- ggplot(posterior_curves_log, aes(x = freq, y = median)) +
   geom_ribbon(aes(ymin = lower, ymax = upper), alpha = 0.2) +
   geom_line(linewidth = 0.9) +
   geom_point(
-    data = observed_child_mean,
+    data = observed_summary,
     aes(x = freq, y = prop_obs),
     inherit.aes = FALSE,
-    colour = "red",
+    colour = "grey",
     size = 1,
     alpha = 0.7
   ) +
@@ -648,7 +640,7 @@ p_fig2_comparison <- ggplot(
 ) +
   geom_line(linewidth = 0.9) +
   geom_point(
-    data = observed_child_mean,
+    data = observed_summary,
     aes(x = freq, y = prop_obs),
     inherit.aes = FALSE,
     colour = "grey40",
@@ -668,3 +660,13 @@ p_fig2_comparison <- ggplot(
   theme_bw()
 
 print(p_fig2_comparison)
+
+## ---- Final validation of fixed-effects predictions ---- ##
+
+# Validate prediction grids and output structure
+stopifnot(
+  nrow(pred_grid) == 16,
+  nrow(plot_grid) == 200,
+  nrow(fig2_results) == 4
+)
+

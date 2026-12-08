@@ -943,6 +943,7 @@ stopifnot(
   )) < 1e-5
 )
 
+
 # Plot model-estimated trajectories alongside observed stage means.
 p_fig4_model <- ggplot(
   fig4_plot_data,
@@ -950,11 +951,11 @@ p_fig4_model <- ggplot(
 ) +
   geom_ribbon(
     aes(ymin = expected_lower, ymax = expected_upper),
-    fill = "lightblue",
+    fill = "grey75",
     alpha = 0.4
   ) +
   geom_line(
-    colour = "steelblue4",
+    colour = "black",
     linewidth = 0.9
   ) +
   geom_line(
@@ -973,12 +974,26 @@ p_fig4_model <- ggplot(
     inherit.aes = FALSE
   ) +
   facet_grid(source ~ language) +
-  scale_x_continuous(breaks = 1:10) +
+  scale_x_continuous(breaks = c(1, 3, 5, 7, 10)) +
   labs(
     x = "Stage",
     y = "Sufficient frequency"
   ) +
-  theme_bw()
+  theme_bw(base_size = 14) +
+  theme(
+    strip.text.x = element_text(size = 16),
+    strip.text.y = element_text(size = 16),
+    axis.title.x = element_text(size = 17),
+    axis.title.y = element_text(size = 17),
+    axis.text.x = element_text(size = 13),
+    axis.text.y = element_text(size = 13),
+    panel.grid.minor = element_blank(),
+    panel.grid.major = element_line(
+      colour = "grey90",
+      linewidth = 0.3
+    ),
+    plot.margin = margin(10, 15, 10, 10)
+  )
 
 print(p_fig4_model)
 
@@ -1132,6 +1147,47 @@ missing_comparison <- aligned_75 %>%
   )
 
 print(missing_comparison, n = Inf)
+
+
+# Save descriptive counts for the supplementary materials.
+fig4_reporting_counts <- list(
+  n_total = nrow(data),
+  n_defined_85 = sum(!is.na(data$sufficient_frequency)),
+  n_missing_85 = sum(is.na(data$sufficient_frequency)),
+  n_missing_child_85 = sum(
+    is.na(data$sufficient_frequency) &
+      data$source == "child_sufficient_frequency"
+  ),
+  n_missing_classic_85 = sum(
+    is.na(data$sufficient_frequency) &
+      data$source == "model_sufficient_frequency"
+  ),
+  n_missing_small_85 = sum(
+    is.na(data$sufficient_frequency) &
+      data$words_in_stage < 300
+  ),
+  small_stage_cutoff = 300L,
+  n_defined_75 = sum(!is.na(data_75$sufficient_frequency)),
+  n_missing_75 = sum(is.na(data_75$sufficient_frequency))
+)
+
+stopifnot(
+  fig4_reporting_counts$n_total ==
+    fig4_reporting_counts$n_defined_85 +
+    fig4_reporting_counts$n_missing_85,
+  fig4_reporting_counts$n_total ==
+    fig4_reporting_counts$n_defined_75 +
+    fig4_reporting_counts$n_missing_75,
+  fig4_reporting_counts$n_missing_85 ==
+    fig4_reporting_counts$n_missing_child_85 +
+    fig4_reporting_counts$n_missing_classic_85
+)
+
+saveRDS(
+  fig4_reporting_counts,
+  "objects/fig4/report/fig4_reporting_counts.rds"
+)
+
 
 cat(
   "Total undefined thresholds:",

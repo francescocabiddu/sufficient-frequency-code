@@ -12,9 +12,13 @@
 renv/library/
 renv/staging/
 
-# Data files
-*.xlsx
+# Saved analysis objects (archived separately on Zenodo)
+/objects/
+
+# Excel temporary files
+~$*.xlsx
+
+# Excluded data formats
 *.xls
 *.csv
 *.rds
-*.RData

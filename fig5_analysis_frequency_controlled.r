@@ -1446,8 +1446,13 @@ p_fig5_pooled <- ggplot(
     x = "Stage",
     y = "Expected sufficient frequency"
   ) +
-  theme_bw(base_size = 12) +
+  theme_bw(base_size = 14) +
   theme(
+    strip.text = element_text(size = 16),
+    axis.title = element_text(size = 16),
+    axis.text = element_text(size = 13),
+    legend.title = element_text(size = 14),
+    legend.text = element_text(size = 13),
     legend.position = "bottom",
     legend.key.width = grid::unit(2.2, "cm"),
     legend.key.height = grid::unit(0.5, "cm")

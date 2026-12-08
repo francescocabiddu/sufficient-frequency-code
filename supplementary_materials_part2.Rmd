@@ -1,0 +1,1437 @@
+---
+bibliography: references.bib
+csl: apa.csl
+nocite: '@*'
+output:
+  word_document:
+    reference_docx: supplementary_reference.docx
+    toc: false
+    fig_caption: true
+    number_sections: false
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(
+  echo = FALSE,
+  message = FALSE,
+  warning = FALSE,
+  error = FALSE,
+  fig.width = 6.2,
+  fig.height = 4.5,
+  fig.align = "center",
+  out.width = "100%",
+  dpi = 300
+)
+
+
+# Automatic numbering of supplementary sections, figures and tables.
+
+supp_lines <- trimws(
+  readLines(knitr::current_input(), warn = FALSE)
+)
+
+supp_tags <- grep(
+  "^<!-- (sec|fig|tab):[a-z0-9-]+ -->$",
+  supp_lines,
+  value = TRUE
+)
+
+supp_keys <- sub(" -->$", "", sub("^<!-- ", "", supp_tags))
+supp_types <- sub(":.*$", "", supp_keys)
+
+if (anyDuplicated(supp_keys)) {
+  stop("Duplicate supplementary identifier: ",
+       supp_keys[anyDuplicated(supp_keys)])
+}
+
+
+# Choose numbering style:
+# "sequential" = Figure S1, Figure S2, Table S1, Table S2
+# "by_section" = Figure S8.1, Figure S8.2, Table S8.1
+
+supp_style <- "by_section"
+
+stopifnot(supp_style %in% c("sequential", "by_section"))
+
+supp_numbers <- character(length(supp_types))
+
+supp_section <- 0L
+supp_fig <- 0L
+supp_tab <- 0L
+
+for (i in seq_along(supp_types)) {
+
+  type <- supp_types[i]
+
+  if (type == "sec") {
+
+    supp_section <- supp_section + 1L
+    supp_numbers[i] <- as.character(supp_section)
+
+    # Restart figure and table numbers within each section.
+    if (supp_style == "by_section") {
+      supp_fig <- 0L
+      supp_tab <- 0L
+    }
+
+  } else if (type == "fig") {
+
+    supp_fig <- supp_fig + 1L
+
+    supp_numbers[i] <- if (supp_style == "by_section") {
+      paste0(supp_section, ".", supp_fig)
+    } else {
+      as.character(supp_fig)
+    }
+
+  } else if (type == "tab") {
+
+    supp_tab <- supp_tab + 1L
+
+    supp_numbers[i] <- if (supp_style == "by_section") {
+      paste0(supp_section, ".", supp_tab)
+    } else {
+      as.character(supp_tab)
+    }
+  }
+}
+
+names(supp_numbers) <- supp_keys
+
+
+supp_number <- function(type, id) {
+  key <- paste(type, id, sep = ":")
+
+  if (!key %in% names(supp_numbers)) {
+    stop("Unknown supplementary identifier: ", key)
+  }
+
+  unname(supp_numbers[[key]])
+}
+
+```
+
+
+
+<!-- sec:reproducibility -->
+# S`r supp_number("sec", "reproducibility")`. Reproducibility of statistical analyses
+
+All statistical analyses were conducted in R [@RCoreTeam2026], with Bayesian models fitted using the *brms* package [@Burkner2017]. Analysis scripts and package dependencies, managed using *renv* [@UsheyWickham2026] to facilitate reproducibility, are available in our GitHub repository: <https://github.com/francescocabiddu/sufficient-frequency-code>.
+
+
+<!-- sec:fig2-analysis -->
+# S`r supp_number("sec", "fig2-analysis")`. Analyses associated with Figure 2
+
+```{r fig2-load-results, include=FALSE}
+# Locate previously saved Figure 2 reporting objects
+fig2_candidates <- c(
+  "objects/fig2/report",
+  "r_project/objects/fig2/report",
+  "../r_project/objects/fig2/report"
+)
+
+fig2_candidates <- fig2_candidates[dir.exists(fig2_candidates)]
+
+if (length(fig2_candidates) == 0) {
+  stop("Figure 2 report directory not found. Check the Rmd working directory.")
+}
+
+fig2_dir <- fig2_candidates[1]
+
+# Import saved results; no models are refitted during rendering
+fig2_sample <- readRDS(
+  file.path(fig2_dir, "fig2_sample.rds")
+)
+
+fig2_results <- readRDS(
+  file.path(fig2_dir, "fig2_inference_results.rds")
+)
+
+fig2_cv <- readRDS(
+  file.path(fig2_dir, "fig2_kfold_comparison.rds")
+)
+
+fig2_plot <- readRDS(
+  file.path(fig2_dir, "fig2_inference_plot.rds")
+)
+
+# Cross-validated advantage of the log-frequency model
+cv_diffs <- as.numeric(fig2_cv[, "elpd_diff"])
+cv_ses <- as.numeric(fig2_cv[, "se_diff"])
+comparison_idx <- which.min(cv_diffs)
+
+fig2_delta_elpd <- -cv_diffs[comparison_idx]
+fig2_delta_se <- cv_ses[comparison_idx]
+
+# Posterior median predicted probability at CDS frequency 40
+fig2_p40 <- setNames(
+  fig2_results$p40_median,
+  fig2_results$language
+)
+
+fig2_p40_pct <- function(language) {
+  sprintf("%.1f%%", 100 * fig2_p40[[language]])
+}
+
+# Format posterior probabilities without displaying exact 1 as 1.000
+format_posterior_prob <- function(p) {
+  vapply(p, function(x) {
+    if (x == 1) return("1")
+    rounded <- sprintf("%.3f", x)
+    if (rounded == "1.000") return(">0.999")
+    rounded
+  }, character(1))
+}
+
+fig2_prob_summary <- if (all(fig2_results$prob_diminishing == 1)) {
+  "posterior probabilities of 1"
+} else {
+  paste0(
+    "posterior probabilities ranging from ",
+    format_posterior_prob(min(fig2_results$prob_diminishing)),
+    " to ",
+    format_posterior_prob(max(fig2_results$prob_diminishing))
+  )
+}
+```
+
+## Statistical approach and model validation
+
+
+We analysed `r formatC(fig2_sample$n_observations, format = "d", big.mark = ",")` observations from `r fig2_sample$n_dyads` caregiver–child dyads across `r fig2_sample$n_languages` languages. Word production (the number of word types produced by the child out of the CDS word types available at each frequency) was modelled using Bayesian hierarchical binomial logistic regression. We compared a model using untransformed CDS frequency with another using log-transformed frequency. Both models included language, frequency, their interaction, and child-specific random intercepts and frequency slopes. Predictors were mean-centred, with untransformed frequency additionally divided by 10 to facilitate parametrisation. Weakly informative priors were specified for both models. Model diagnostics and posterior predictive checks were satisfactory (see the analysis scripts in our GitHub repository). Predictive performance was compared using five-fold cross-validation as PSIS-LOO diagnostics were problematic for some observations. The log-frequency model showed substantially better predictive performance than the untransformed-frequency model ($\Delta$ELPD = `r formatC(fig2_delta_elpd, format = "f", digits = 1, big.mark = ",")`, SE = `r formatC(fig2_delta_se, format = "f", digits = 1, big.mark = ",")`). Results presented below therefore refer to the log-frequency model.
+
+## Model predictions across CDS frequencies
+
+```{r fig2-bayesian-curves, fig.width=7.2, fig.height=5.8, out.width="100%"}
+print(fig2_plot)
+```
+<!-- fig:fig2-curves -->
+\
+**Figure S`r supp_number("fig", "fig2-curves")`.** Bayesian log-frequency model predictions of word-production probability across CDS frequencies for each language, with child-specific random effects set to zero. Lines represent posterior median predicted probabilities; shaded regions indicate 95% credible intervals. Points represent observed proportions of word types produced, calculated by pooling word counts across children within each language and CDS frequency.
+
+&nbsp;
+
+Figure S`r supp_number("fig", "fig2-curves")` shows the estimated relationship between CDS frequency and word-production probability. Across all four languages, predicted production probability increased substantially at lower frequencies, followed by progressively smaller increases at higher frequencies. 
+
+At a CDS frequency of 40, the posterior median predicted percentages of word types produced were `r fig2_p40_pct("English")` for English, `r fig2_p40_pct("German")` for German, `r fig2_p40_pct("Mandarin")` for Mandarin, and `r fig2_p40_pct("Spanish")` for Spanish.
+
+
+## Diminishing returns in word-production probability
+
+To quantify diminishing returns, we compared the average increase in predicted word-production probability per additional CDS occurrence between frequencies 1–10 (early) and 30–40 (late), using fixed-effects predictions with child-specific random effects set to zero. For each posterior draw, early and late increases were calculated as $(p_{10}-p_1)/9$ and $(p_{40}-p_{30})/10$, respectively. Their difference was used to estimate the magnitude of diminishing returns, together with 95% credible intervals and the posterior probability that the early increase exceeded the late increase.
+
+
+<!-- tab:fig2-diminishing -->
+\
+**Table S`r supp_number("tab", "fig2-diminishing")`.**\
+Bayesian estimates of diminishing returns in word-production probability across CDS frequencies. Early and late values represent average increases in production probability per additional CDS occurrence, expressed in percentage points. Values are posterior medians with 95% credible intervals in brackets. The difference represents the early minus late increase. Posterior P denotes the posterior probability that the early increase exceeds the late increase.
+
+```{r fig2-diminishing-table, results='asis'}
+# Express changes in probability as percentage points
+format_effect <- function(estimate, lower, upper) {
+  sprintf(
+    "%.2f [%.2f, %.2f]",
+    100 * estimate,
+    100 * lower,
+    100 * upper
+  )
+}
+
+fig2_table <- data.frame(
+  Language = fig2_results$language,
+
+  "Early (1–10)" = format_effect(
+    fig2_results$early_increase,
+    fig2_results$early_lower,
+    fig2_results$early_upper
+  ),
+
+  "Late (30–40)" = format_effect(
+    fig2_results$late_increase,
+    fig2_results$late_lower,
+    fig2_results$late_upper
+  ),
+
+  "Early − late" = format_effect(
+    fig2_results$difference,
+    fig2_results$difference_lower,
+    fig2_results$difference_upper
+  ),
+
+  "Posterior P" = format_posterior_prob(
+    fig2_results$prob_diminishing
+  ),
+
+  check.names = FALSE
+)
+
+knitr::kable(
+  fig2_table,
+  format = "pipe",
+  align = c("l", "c", "c", "c", "c")
+)
+```
+
+&nbsp;
+
+As shown in Table S`r supp_number("tab", "fig2-diminishing")`, increases in word-production probability were substantially greater at lower than at higher CDS frequencies in all four languages. The posterior differences between early and late increases were positive in every language, with 95% credible intervals entirely above zero and `r fig2_prob_summary`. These findings provide strong evidence of diminishing returns within the better-performing log-frequency model, consistent with the descriptive pattern observed in Figure 2 of the main manuscript.
+
+<!-- sec:fig4-analysis -->
+# S`r supp_number("sec", "fig4-analysis")`. Analyses associated with Figure 4
+
+```{r fig4-load-results, include=FALSE}
+# Locate the Figure 4 fitted models and reporting outputs.
+fig4_candidates <- c(
+  "objects/fig4",
+  "r_project/objects/fig4",
+  "../r_project/objects/fig4"
+)
+fig4_candidates <- fig4_candidates[dir.exists(fig4_candidates)]
+
+if (length(fig4_candidates) == 0) {
+  stop("Figure 4 objects directory not found. Check the Rmd working directory.")
+}
+
+fig4_dir <- fig4_candidates[1]
+fig4_model_dir <- file.path(fig4_dir, "model_fits")
+fig4_report_dir <- file.path(fig4_dir, "report")
+
+fig4_counts <- readRDS(
+  file.path(fig4_report_dir, "fig4_reporting_counts.rds")
+)
+
+
+# Load existing fitted models; no MCMC sampling is run when rendering.
+fig4_fit_85 <- readRDS(file.path(fig4_model_dir, "fig4_nb_primary_v1.rds"))
+fig4_fit_75 <- readRDS(file.path(fig4_model_dir, "fig4_nb_75_v1.rds"))
+
+fig4_languages <- levels(fig4_fit_85$data$language)
+fig4_sources <- levels(fig4_fit_85$data$source)
+
+stopifnot(
+  identical(fig4_languages, c("English", "German", "Mandarin", "Spanish")),
+  identical(fig4_sources, c("Child", "CLASSIC")),
+  nrow(fig4_fit_85$data) == 858L,
+  nrow(fig4_fit_75$data) == 874L
+)
+
+# Population-level stage 1 and 10 predictions, following fig4_analysis.r.
+fig4_endpoint_grid <- expand.grid(
+  stage = c(1L, 10L),
+  source = fig4_sources,
+  language = fig4_languages,
+  KEEP.OUT.ATTRS = FALSE,
+  stringsAsFactors = FALSE
+)
+fig4_endpoint_grid$source <- factor(fig4_endpoint_grid$source, levels = fig4_sources)
+fig4_endpoint_grid$language <- factor(fig4_endpoint_grid$language, levels = fig4_languages)
+fig4_endpoint_grid$stage_c <- (fig4_endpoint_grid$stage - 5.5) / 9
+
+fig4_summarise_fit <- function(fit) {
+  eta <- brms::posterior_linpred(
+    fit,
+    newdata = fig4_endpoint_grid,
+    re_formula = NA,
+    transform = FALSE
+  )
+  first <- seq(1L, ncol(eta), by = 2L)
+  last <- first + 1L
+  groups <- fig4_endpoint_grid[first, ]
+
+  slopes <- eta[, last, drop = FALSE] - eta[, first, drop = FALSE]
+  sf1 <- 1 + exp(eta[, first, drop = FALSE])
+  sf10 <- 1 + exp(eta[, last, drop = FALSE])
+  reductions <- 100 * (1 - sf10 / sf1)
+
+  med <- function(x) apply(x, 2, median)
+  q <- function(x, p) apply(x, 2, quantile, probs = p, names = FALSE)
+
+  h12 <- data.frame(
+    language = as.character(groups$language),
+    source = as.character(groups$source),
+    slope = med(slopes),
+    slope_lower = q(slopes, 0.025),
+    slope_upper = q(slopes, 0.975),
+    p_decrease = colMeans(slopes < 0),
+    sf1 = med(sf1),
+    sf10 = med(sf10),
+    reduction = med(reductions),
+    reduction_lower = q(reductions, 0.025),
+    reduction_upper = q(reductions, 0.975)
+  )
+
+  child <- which(groups$source == "Child")
+  classic <- which(groups$source == "CLASSIC")
+  stopifnot(identical(as.character(groups$language[child]),
+                      as.character(groups$language[classic])))
+
+  # Positive contrasts indicate steeper Child slopes or larger Child reductions.
+  slope_contrasts <- slopes[, classic, drop = FALSE] - slopes[, child, drop = FALSE]
+  reduction_diffs <- reductions[, child, drop = FALSE] - reductions[, classic, drop = FALSE]
+
+  h3 <- data.frame(
+    language = as.character(groups$language[child]),
+    contrast = med(slope_contrasts),
+    contrast_lower = q(slope_contrasts, 0.025),
+    contrast_upper = q(slope_contrasts, 0.975),
+    p_contrast = colMeans(slope_contrasts > 0),
+    difference = med(reduction_diffs),
+    difference_lower = q(reduction_diffs, 0.025),
+    difference_upper = q(reduction_diffs, 0.975),
+    p_difference = colMeans(reduction_diffs > 0)
+  )
+
+  list(h12 = h12, h3 = h3)
+}
+
+fig4_results_85 <- fig4_summarise_fit(fig4_fit_85)
+fig4_results_75 <- fig4_summarise_fit(fig4_fit_75)
+
+# Prepare dynamic values for reporting in the text.
+
+# Minimum and maximum Child percentage reductions at 85%.
+fig4_child_85 <- fig4_results_85$h12 |>
+  dplyr::filter(source == "Child")
+
+fig4_child_min <- fig4_child_85[
+  which.min(fig4_child_85$reduction), , drop = FALSE
+]
+
+fig4_child_max <- fig4_child_85[
+  which.max(fig4_child_85$reduction), , drop = FALSE
+]
+
+# Mandarin Child–CLASSIC slope contrast probabilities.
+fig4_mandarin_p_85 <- fig4_results_85$h3$p_contrast[
+  fig4_results_85$h3$language == "Mandarin"
+]
+
+fig4_mandarin_p_75 <- fig4_results_75$h3$p_contrast[
+  fig4_results_75$h3$language == "Mandarin"
+]
+
+stopifnot(
+  nrow(fig4_child_min) == 1L,
+  nrow(fig4_child_max) == 1L,
+  length(fig4_mandarin_p_85) == 1L,
+  length(fig4_mandarin_p_75) == 1L
+)
+
+# Formatting functions for Word tables.
+fig4_interval <- function(estimate, lower, upper, digits = 1) {
+  template <- sprintf("%%.%df [%%.%df, %%.%df]", digits, digits, digits)
+  sprintf(template, estimate, lower, upper)
+}
+
+fig4_prob <- function(p) {
+  vapply(p, function(x) {
+    if (x == 1) return("1")
+    rounded <- sprintf("%.3f", x)
+    if (rounded == "1.000") return(">0.999")
+    rounded
+  }, character(1))
+}
+
+# Generate a compact sensitivity comparison table from both fitted models.
+fig4_all_h12 <- dplyr::bind_rows(
+  dplyr::mutate(fig4_results_85$h12, criterion = "85%"),
+  dplyr::mutate(fig4_results_75$h12, criterion = "75%")
+)
+fig4_all_h3 <- dplyr::bind_rows(
+  dplyr::mutate(fig4_results_85$h3, criterion = "85%"),
+  dplyr::mutate(fig4_results_75$h3, criterion = "75%")
+)
+
+fig4_sensitivity_reductions <- fig4_all_h12 |>
+  dplyr::mutate(
+    reduction_ci = fig4_interval(reduction, reduction_lower, reduction_upper)
+  ) |>
+  dplyr::select(language, criterion, source, reduction_ci) |>
+  tidyr::pivot_wider(names_from = source, values_from = reduction_ci)
+
+fig4_sensitivity_contrasts <- fig4_all_h3 |>
+  dplyr::mutate(
+    difference_ci = fig4_interval(
+  difference, difference_lower, difference_upper,
+  digits = 2
+),
+    p_contrast_label = fig4_prob(p_contrast)
+  ) |>
+  dplyr::select(language, criterion, difference_ci, p_contrast_label)
+
+fig4_sensitivity <- dplyr::left_join(
+  fig4_sensitivity_reductions,
+  fig4_sensitivity_contrasts,
+  by = c("language", "criterion")
+) |>
+  dplyr::mutate(
+    language = factor(language, levels = fig4_languages),
+    criterion = factor(criterion, levels = c("85%", "75%"))
+  ) |>
+  dplyr::arrange(language, criterion)
+```
+
+## Statistical approach and model validation
+
+
+We analysed sufficient frequency across `r length(unique(fig4_fit_85$data$stage))` developmental stages for children and their corresponding CLASSIC simulations in `r length(fig4_languages)` languages. Under the primary 85% criterion, `r fig4_counts$n_defined_85` of `r fig4_counts$n_total` possible sufficient frequency values were defined and included in the analysis. The remaining `r fig4_counts$n_missing_85` observations were undefined (`r fig4_counts$n_missing_child_85` Child and `r fig4_counts$n_missing_classic_85` CLASSIC), predominantly in later stages with smaller CDS samples; `r fig4_counts$n_missing_small_85` of these `r fig4_counts$n_missing_85` observations involved fewer than `r fig4_counts$small_stage_cutoff` CDS word types. A sensitivity analysis using the 75% criterion, described below, recovered some of these observations and assessed the robustness of the developmental patterns.
+
+We fitted a hierarchical Bayesian Negative Binomial regression. Fixed effects comprised stage, learner (Child or CLASSIC), language and all interactions. Stage was centred and scaled so that a one-unit difference represented the change from stage 1 to stage 10. The model included child random intercepts and child random intercepts and stage slopes within each learner. Weakly informative, regularising priors were specified. Prior predictive checks and MCMC diagnostics were satisfactory, while posterior predictive checks showed generally good agreement with the observed data, with some discrepancies in within-stage dispersion. We retained the model because these discrepancies were relatively localised, while the observed developmental trends were generally well captured by the posterior predictions (see analysis scripts in our GitHub repository).
+
+## Developmental changes in sufficient frequency 
+
+To assess developmental reductions within each language, we estimated the change in sufficient frequency between stages 1 and 10, with random effects set to zero (Figure S`r supp_number("fig", "fig4-curves")`; Table S`r supp_number("tab", "fig4-h12")`). We also calculated expected sufficient frequency values at both stages and the percentage reduction between the two.
+\
+\
+```{r fig4-model-trajectories, fig.width=7.2, fig.height=5.4, out.width="100%"}
+knitr::include_graphics(file.path(fig4_report_dir, "fig4_model_expected_85.png"))
+```
+<!-- fig:fig4-curves -->
+\
+**Figure S`r supp_number("fig", "fig4-curves")`.** Model-estimated developmental trajectories under the 85% criterion. Solid lines show posterior median expected sufficient frequency, with shaded 95% credible intervals; random effects are set to zero. Points and dashed lines show observed mean sufficient frequency among observations at each stage. Rows show Child and CLASSIC learners, and columns show languages.
+
+<!-- tab:fig4-h12 -->
+\
+**Table S`r supp_number("tab", "fig4-h12")`.**\
+Developmental changes in sufficient frequency under the 85% criterion. Slopes represent changes from stage 1 to stage 10 on the log expected (sufficient frequency − 1) scale. Expected values are population-level posterior medians at stages 1 and 10, expressed on the original sufficient frequency scale. Reductions represent percentage changes in expected sufficient frequency between these stages. Brackets contain 95% credible intervals; posterior P is the probability of a negative developmental slope.
+
+```{r fig4-h1h2-table, results='asis'}
+fig4_h12_table <- fig4_results_85$h12 |>
+  dplyr::transmute(
+    Language = language,
+    Source = source,
+    `Slope` = fig4_interval(slope, slope_lower, slope_upper, 3),
+    `Posterior P` = fig4_prob(p_decrease),
+    `Expected SF (1 → 10)` = sprintf("%.1f → %.1f", sf1, sf10),
+    `Reduction (%)` = fig4_interval(
+      reduction, reduction_lower, reduction_upper
+    )
+  )
+
+knitr::kable(
+  fig4_h12_table,
+  format = "pipe",
+  align = c("l", "l", "c", "c", "c", "c")
+)
+```
+
+&nbsp;
+
+
+Children's expected sufficient frequency decreased across all `r length(fig4_languages)` languages, with strong posterior evidence for negative developmental slopes. Their median percentage reductions ranged from `r sprintf("%.1f", fig4_child_min$reduction)`% in `r fig4_child_min$language` to `r sprintf("%.1f", fig4_child_max$reduction)`% in `r fig4_child_max$language`. CLASSIC also showed negative estimated slopes in all four languages, but these were generally smaller and less certain, particularly in German, Mandarin and Spanish.
+
+
+## Differences between children and CLASSIC
+
+To compare developmental reductions, we calculated within-language differences in the stage 1–10 slopes (CLASSIC minus Child) and in percentage reductions (Child minus CLASSIC). Both contrasts were computed within posterior draws, allowing 95% credible intervals and posterior probabilities to be estimated directly.
+
+<!-- tab:fig4-h3 -->
+\
+**Table S`r supp_number("tab", "fig4-h3")`.**\
+Child–CLASSIC contrasts in developmental changes under the 85% criterion. Positive slope contrasts indicate more negative Child slopes; positive percentage-point (pp) differences indicate larger reductions in expected sufficient frequency for Child. Values are posterior medians with 95% credible intervals in brackets. The two posterior P columns denote the probability that the corresponding contrast is positive.
+
+```{r fig4-h3-table, results='asis'}
+fig4_h3_table <- fig4_results_85$h3 |>
+  dplyr::transmute(
+    Language = language,
+    `Slope contrast` = fig4_interval(
+      contrast, contrast_lower, contrast_upper, 3
+    ),
+    `Posterior P (slope)` = fig4_prob(p_contrast),
+    `Difference (pp)` = fig4_interval(
+      difference, difference_lower, difference_upper
+    ),
+    `Posterior P (pp)` = fig4_prob(p_difference)
+  )
+
+knitr::kable(
+  fig4_h3_table,
+  format = "pipe",
+  align = c("l", "c", "c", "c", "c")
+)
+```
+
+&nbsp;
+
+Table S`r supp_number("tab", "fig4-h3")` shows that the estimated developmental reductions were greater for Child than for CLASSIC in all four languages. Evidence was strongest for English and German, where the 95% credible intervals for the slope contrasts excluded zero. The direction was similar but more uncertain in Mandarin and Spanish.
+
+## Sensitivity analysis: 75% criterion
+
+
+The primary analysis was repeated using the less stringent 75% criterion, retaining the same model structure and priors. This increased the number of defined sufficient frequency values from `r fig4_counts$n_defined_85` to `r fig4_counts$n_defined_75` (reducing undefined values from `r fig4_counts$n_missing_85` to `r fig4_counts$n_missing_75`). MCMC diagnostics and posterior predictive checks were broadly satisfactory (see the analysis script in our GitHub repository).
+
+
+<!-- tab:fig4-sensitivity -->
+\
+**Table S`r supp_number("tab", "fig4-sensitivity")`.**\
+Developmental reductions and Child–CLASSIC contrasts under the 75% sufficient frequency criterion. Child and CLASSIC columns report posterior median percentage reductions in expected sufficient frequency from stage 1 to stage 10, with 95% credible intervals in brackets. The difference column reports Child minus CLASSIC in percentage points (pp). Posterior P denotes the probability that the Child developmental slope is more negative than the CLASSIC slope.
+
+```{r fig4-sensitivity-table, results='asis'}
+fig4_sensitivity_table <- fig4_sensitivity |>
+  dplyr::filter(as.character(criterion) == "75%") |>
+  dplyr::transmute(
+    Language = as.character(language),
+    `Child (%)` = Child,
+    `CLASSIC (%)` = CLASSIC,
+    `Difference (pp)` = difference_ci,
+    `Posterior P` = p_contrast_label
+  )
+
+knitr::kable(
+  fig4_sensitivity_table,
+  format = "pipe",
+  align = c("l", "c", "c", "c", "c")
+)
+```
+
+
+\
+```{r fig4-criterion-trajectories, fig.width=7.2, fig.height=5.4, out.width="100%"}
+# Recreate both sets of population-level curves from cached model draws.
+fig4_curve_grid <- expand.grid(
+  stage = 1:10,
+  source = fig4_sources,
+  language = fig4_languages,
+  KEEP.OUT.ATTRS = FALSE,
+  stringsAsFactors = FALSE
+)
+fig4_curve_grid$source <- factor(fig4_curve_grid$source, levels = fig4_sources)
+fig4_curve_grid$language <- factor(fig4_curve_grid$language, levels = fig4_languages)
+fig4_curve_grid$stage_c <- (fig4_curve_grid$stage - 5.5) / 9
+
+fig4_curve_summary <- function(fit, criterion) {
+  draws <- 1 + brms::posterior_epred(
+    fit, newdata = fig4_curve_grid, re_formula = NA
+  )
+  data.frame(
+    fig4_curve_grid,
+    criterion = criterion,
+    median = apply(draws, 2, median),
+    lower = apply(draws, 2, quantile, probs = 0.025, names = FALSE),
+    upper = apply(draws, 2, quantile, probs = 0.975, names = FALSE)
+  )
+}
+
+fig4_curves <- rbind(
+  fig4_curve_summary(fig4_fit_85, "85%"),
+  fig4_curve_summary(fig4_fit_75, "75%")
+)
+fig4_curves$criterion <- factor(fig4_curves$criterion, levels = c("85%", "75%"))
+
+fig4_comparison_plot <- ggplot2::ggplot(
+  fig4_curves,
+  ggplot2::aes(x = stage, y = median,
+               colour = criterion, fill = criterion, linetype = criterion)
+) +
+  ggplot2::geom_ribbon(
+    ggplot2::aes(ymin = lower, ymax = upper),
+    alpha = 0.15, colour = NA
+  ) +
+  ggplot2::geom_line(linewidth = 0.9) +
+  ggplot2::facet_grid(source ~ language) +
+  ggplot2::scale_colour_manual(values = c("85%" = "steelblue4", "75%" = "darkorange3")) +
+  ggplot2::scale_fill_manual(values = c("85%" = "steelblue4", "75%" = "darkorange3")) +
+  ggplot2::scale_linetype_manual(values = c("85%" = "solid", "75%" = "dashed")) +
+  ggplot2::scale_x_continuous(breaks = 1:10) +
+  ggplot2::labs(x = "Stage", y = "Expected sufficient frequency",
+                colour = "Criterion", fill = "Criterion", linetype = "Criterion") +
+  ggplot2::theme_bw() +
+  ggplot2::theme(legend.position = "bottom")
+
+print(fig4_comparison_plot)
+```
+<!-- fig:fig4-criteria -->
+**Figure S`r supp_number("fig", "fig4-criteria")`.** Comparison of population-level model estimates under the 85% (solid) and 75% (dashed) criteria. Lines show posterior median expected sufficient frequency across ten stages, with shaded 95% credible intervals. Random effects are set to zero.
+
+&nbsp;
+
+
+As shown in Table S`r supp_number("tab", "fig4-sensitivity")` and Figure S`r supp_number("fig", "fig4-criteria")`, estimated slopes remained negative for Child in all `r length(fig4_languages)` languages at the 75% criterion, although reductions were generally smaller. The Child–CLASSIC slope contrasts also remained positive, but their posterior support weakened, particularly in Mandarin (from `r fig4_prob(fig4_mandarin_p_85)` at 85% to `r fig4_prob(fig4_mandarin_p_75)` at 75%). Thus, the direction of the developmental patterns was broadly consistent across criteria, whereas the magnitude and certainty of the differences between Child and CLASSIC were sensitive to the selected criterion.
+
+<!-- sec:fig5-analysis -->
+# S`r supp_number("sec", "fig5-analysis")`. Analyses associated with Figure 5
+
+```{r fig5-load-results, include=FALSE}
+# Read the reporting files created by fig5_analysis.R.
+# No statistical models are refitted when this Rmd is rendered.
+fig5_candidates <- c(
+  "objects/fig5/report",
+  "r_project/objects/fig5/report",
+  "../r_project/objects/fig5/report"
+)
+
+fig5_prefix <- "fig5_original_frequency_85_"
+fig5_measures <- c(
+  "MLU", "Word length", "Neighbourhood",
+  "Concreteness", "Valence", "Arousal"
+)
+fig5_languages <- c("English", "German", "Mandarin", "Spanish")
+fig5_bins <- c("Low", "Medium", "High")
+
+fig5_measure_id <- function(measure) {
+  gsub("[^a-z0-9]+", "_", tolower(measure))
+}
+
+fig5_required <- c(
+  paste0(
+    fig5_prefix,
+    c("h1.csv", "h2.csv", "h3.csv", "pooled.png", "counts.rds")
+  ),
+  paste0(
+    fig5_prefix, vapply(fig5_measures, fig5_measure_id, character(1)),
+    "_languages.png"
+  )
+)
+
+fig5_available <- vapply(fig5_candidates, function(path) {
+  all(file.exists(file.path(path, fig5_required)))
+}, logical(1))
+
+if (!any(fig5_available)) {
+  stop(
+    "Figure 5 reporting files not found. Run fig5_analysis.R ",
+    "and check the Rmd working directory (objects/fig5/report)."
+  )
+}
+
+fig5_dir <- fig5_candidates[which(fig5_available)[1]]
+
+# Load dataset reporting counts.
+fig5_counts <- readRDS(
+  file.path(fig5_dir, paste0(fig5_prefix, "counts.rds"))
+)
+
+fig5_h1 <- utils::read.csv(
+  file.path(fig5_dir, paste0(fig5_prefix, "h1.csv")),
+  check.names = FALSE, stringsAsFactors = FALSE
+)
+fig5_h2 <- utils::read.csv(
+  file.path(fig5_dir, paste0(fig5_prefix, "h2.csv")),
+  check.names = FALSE, stringsAsFactors = FALSE
+)
+fig5_h3 <- utils::read.csv(
+  file.path(fig5_dir, paste0(fig5_prefix, "h3.csv")),
+  check.names = FALSE, stringsAsFactors = FALSE
+)
+
+# Protect against missing columns or mismatched reporting files.
+fig5_h1_columns <- c(
+  "Measure", "Bin", "Slope [95% CrI]", "P(decrease)",
+  "Expected SF: Stage 1", "Expected SF: Stage 5",
+  "Reduction [95% CrI]"
+)
+fig5_h2_columns <- c(
+  fig5_h1_columns, "Language", "N defined: Stage 5",
+  "Defined at Stage 5 (%)"
+)
+fig5_h3_columns <- c(
+  "Measure", "Contrast", "Slope contrast [95% CrI]",
+  "P(contrast < 0)", "P(contrast > 0)"
+)
+
+stopifnot(
+  all(fig5_h1_columns %in% names(fig5_h1)),
+  all(fig5_h2_columns %in% names(fig5_h2)),
+  all(fig5_h3_columns %in% names(fig5_h3)),
+  nrow(fig5_h1) == 18L,
+  nrow(fig5_h2) == 72L,
+  nrow(fig5_h3) == 18L,
+  setequal(fig5_h1$Measure, fig5_measures),
+  setequal(fig5_h2$Language, fig5_languages),
+  setequal(fig5_h1$Bin, fig5_bins),
+  all(table(fig5_h2$Language) == 18L)
+)
+
+# Extract point estimates and credible interval limits from the saved CSVs.
+fig5_first_number <- function(x) {
+  as.numeric(sub("^\\s*([-+]?[0-9.]+).*$", "\\1", x))
+}
+
+fig5_ci_limits <- function(x) {
+  interval_text <- sub("^.*\\[", "", x)
+  interval_text <- sub("\\].*$", "", interval_text)
+  parts <- strsplit(interval_text, ",", fixed = TRUE)
+  output <- do.call(rbind, lapply(parts, function(z) {
+    if (length(z) != 2L) stop("Invalid 95% CrI in Figure 5 results.")
+    as.numeric(trimws(z))
+  }))
+  stopifnot(ncol(output) == 2L, all(is.finite(output)))
+  colnames(output) <- c("lower", "upper")
+  output
+}
+
+# Display posterior probabilities without treating rounded 1.000 as exact 1.
+fig5_prob <- function(p) {
+  p <- as.numeric(p)
+  stopifnot(all(is.finite(p)), all(p >= 0 & p <= 1))
+  labels <- sprintf("%.3f", p)
+  labels[p >= 0.9995] <- ">0.999"
+  labels[p <= 0.0005] <- "<0.001"
+  labels
+}
+
+fig5_h1_ci <- fig5_ci_limits(fig5_h1[["Slope [95% CrI]"]])
+fig5_h2_ci <- fig5_ci_limits(fig5_h2[["Slope [95% CrI]"]])
+fig5_h3_ci <- fig5_ci_limits(fig5_h3[["Slope contrast [95% CrI]"]])
+
+fig5_h1_n_decrease <- sum(fig5_h1_ci[, "upper"] < 0)
+fig5_h2_n_negative <- sum(fig5_first_number(
+  fig5_h2[["Slope [95% CrI]"]]
+) < 0)
+fig5_h2_n_supported <- sum(fig5_h2_ci[, "upper"] < 0)
+fig5_h2_supported_by_language <- stats::setNames(
+  vapply(fig5_languages, function(lang) {
+    sum(fig5_h2_ci[fig5_h2$Language == lang, "upper"] < 0)
+  }, integer(1)),
+  fig5_languages
+)
+fig5_h1_reductions <- fig5_first_number(
+  fig5_h1[["Reduction [95% CrI]"]]
+)
+fig5_h3_supported <- fig5_h3_ci[, "upper"] < 0 |
+  fig5_h3_ci[, "lower"] > 0
+fig5_h3_supported_by_measure <- stats::setNames(
+  vapply(fig5_measures, function(measure) {
+    sum(fig5_h3_supported[fig5_h3$Measure == measure])
+  }, integer(1)),
+  fig5_measures
+)
+
+stopifnot(
+  fig5_h1_n_decrease == 18L,
+  fig5_h2_n_negative == 72L,
+  fig5_h2_n_supported == 51L,
+  sum(fig5_h3_supported) == 6L
+)
+
+fig5_effect_table <- function(df) {
+  data.frame(
+    Measure = df[["Measure"]],
+    Bin = df[["Bin"]],
+    "Slope" = df[["Slope [95% CrI]"]],
+    "Posterior P" = fig5_prob(df[["P(decrease)"]]),
+    "Expected SF (1 → 5)" = sprintf(
+      "%.1f → %.1f",
+      as.numeric(df[["Expected SF: Stage 1"]]),
+      as.numeric(df[["Expected SF: Stage 5"]])
+    ),
+    "Reduction (%)" = df[["Reduction [95% CrI]"]],
+    check.names = FALSE
+  )
+}
+
+fig5_language_table <- function(lang) {
+  selected <- fig5_h2[fig5_h2$Language == lang, , drop = FALSE]
+  stopifnot(nrow(selected) == 18L)
+  fig5_effect_table(selected)
+}
+
+fig5_language_image <- function(measure) {
+  file.path(
+    fig5_dir,
+    paste0(fig5_prefix, fig5_measure_id(measure), "_languages.png")
+  )
+}
+```
+
+## Statistical approach and model validation
+
+
+We examined sufficient frequency across `r fig5_counts$n_stages` developmental stages. For each child, the dataset contained all combinations of `r fig5_counts$n_stages` stages, `r fig5_counts$n_measures` CDS measures (mean length of utterance, word length, phonological neighbourhood density, concreteness, valence and arousal) and `r fig5_counts$n_bins` measure levels (low, medium, and high). Under the 85% criterion, `r formatC(fig5_counts$n_defined, format = "d", big.mark = ",")` sufficient frequency values were defined and included in the analyses; `r formatC(fig5_counts$n_undefined, format = "d", big.mark = ",")` (`r sprintf("%.1f", fig5_counts$pct_undefined)`%) were undefined and excluded.
+
+
+We fitted six separate hierarchical Bayesian Negative Binomial regressions, one for each CDS measure. Fixed effects comprised stage, measure level, language and all interactions. Stage was centred and scaled as (stage-3)/4, so a one-unit difference represented the change from stage 1 to stage 5. The random-effects structure included an intercept for each child, plus an intercept and stage slope for each child-by-level combination. We specified weakly informative, regularising priors.
+
+Prior predictive checks and MCMC diagnostics were satisfactory. Posterior predictive checks generally reproduced observed medians and 95th percentiles, although some extreme sufficient frequency values were underestimated. Nevertheless, the observed developmental trajectories were generally well captured (see the analysis scripts in our GitHub repository).
+
+For the comparisons below, we used posterior predictions with random effects set to zero. Slopes were computed as the difference between stages 5 and 1 on the log expected (sufficient frequency minus 1) scale. Expected sufficient frequency values were transformed back to the original scale, and percentage reductions were calculated within each posterior draw.
+
+## Developmental changes by CDS measure
+
+To assess whether sufficient frequency decreased across development at each level of each CDS measure, we estimated the slope and the percentage reduction in expected sufficient frequency from stage 1 to stage 5 for all 18 measure-by-level combinations (Figure S`r supp_number("fig", "fig5-pooled")`; Table S`r supp_number("tab", "fig5-h1")`).
+
+Figure S`r supp_number("fig", "fig5-pooled")` and Table S`r supp_number("tab", "fig5-h1")` show negative developmental slopes for all `r fig5_h1_n_decrease` of 18 combinations, with 95% credible intervals below zero. Posterior median percentage reductions in expected sufficient frequency ranged from `r sprintf("%.1f", min(fig5_h1_reductions))`% to `r sprintf("%.1f", max(fig5_h1_reductions))`%. Thus, the developmental decrease in sufficient frequency was observed across all levels of all six CDS measures, consistent with the general pattern reported in Figure 5 of the main manuscript.
+
+\
+```{r fig5-pooled-trajectories, out.width="100%"}
+knitr::include_graphics(
+  file.path(fig5_dir, paste0(fig5_prefix, "pooled.png"))
+)
+```
+<!-- fig:fig5-pooled -->
+**Figure S`r supp_number("fig", "fig5-pooled")`.** Bayesian model-estimated changes in expected sufficient frequency across five developmental stages, pooled with equal weight across English, German, Mandarin and Spanish. Each panel represents a CDS measure, with three curves showing its low, medium and high levels. Lines show posterior medians, points indicate stage-specific posterior medians, and shaded regions show 95% credible intervals. Child random effects were set to zero.
+
+<!-- tab:fig5-h1 -->
+\
+**Table S`r supp_number("tab", "fig5-h1")`.**\
+Pooled developmental changes in sufficient frequency under the 85% criterion. Slopes represent changes from stage 1 to stage 5 on the log expected (sufficient frequency minus 1) scale, averaged equally across languages within posterior draws. Expected sufficient frequency values are posterior medians on the original scale; the percentage reduction is calculated from the expected sufficient frequency values at stages 1 and 5 within each posterior draw. Brackets indicate 95% credible intervals. Posterior P is the probability of a negative developmental slope.
+
+```{r fig5-h1-table, results='asis'}
+knitr::kable(
+  fig5_effect_table(fig5_h1),
+  format = "pipe",
+  align = c("l", "l", "c", "c", "c", "c")
+)
+```
+
+&nbsp;
+
+
+## Differences between CDS measure levels
+
+To compare the magnitude of developmental reductions among the low, medium and high levels of each CDS measure across languages, we calculated draw-wise contrasts between the pooled log-scale developmental slopes: Low minus Medium, Low minus High and Medium minus High. The contrasts and the corresponding directional posterior probabilities are reported below in Table S`r supp_number("tab", "fig5-h3")`. Of the 18 pooled contrasts, `r sum(fig5_h3_supported)` had 95% credible intervals excluding zero. These comprised two contrasts for word length, two for phonological neighbourhood density and two for concreteness. Developmental decreases were steeper at high than at low or medium word-length levels, whereas they were steeper at low and medium than at high levels of neighbourhood density and concreteness. None of the contrasts for MLU, valence or arousal had a 95% credible interval excluding zero.
+
+<!-- tab:fig5-h3 -->
+\
+**Table S`r supp_number("tab", "fig5-h3")`.**\
+Differences between pooled developmental slopes at low, medium and high levels of each CDS measure. Slopes are calculated on the log expected (sufficient frequency minus 1) scale. A negative contrast indicates a steeper developmental decrease for the first named level; a positive contrast indicates a steeper decrease for the second named level. Values are posterior medians with 95% credible intervals in brackets. Posterior P (negative) and Posterior P (positive) give the posterior probabilities that the contrast is below or above zero, respectively.
+
+```{r fig5-h3-table, results='asis'}
+fig5_h3_table <- data.frame(
+  Measure = fig5_h3[["Measure"]],
+  Contrast = fig5_h3[["Contrast"]],
+  "Slope contrast" = fig5_h3[["Slope contrast [95% CrI]"]],
+  "Posterior P (negative)" = fig5_prob(fig5_h3[["P(contrast < 0)"]]),
+  "Posterior P (positive)" = fig5_prob(fig5_h3[["P(contrast > 0)"]]),
+  check.names = FALSE
+)
+
+knitr::kable(
+  fig5_h3_table,
+  format = "pipe",
+  align = c("l", "l", "c", "c", "c")
+)
+```
+
+&nbsp;
+
+## Language-specific developmental changes
+
+To examine whether this pattern was maintained within individual languages, we estimated the same stage 1–5 effects separately for English, German, Mandarin and Spanish. Posterior median slopes were negative in all `r fig5_h2_n_negative` of 72 language-by-measure-by-level combinations, although uncertainty varied across languages and levels. In `r fig5_h2_n_supported` of the 72 combinations, the 95% credible intervals for the developmental slopes lay entirely below zero: `r fig5_h2_supported_by_language[["English"]]` of 18 in English, `r fig5_h2_supported_by_language[["German"]]` of 18 in German, `r fig5_h2_supported_by_language[["Mandarin"]]` of 18 in Mandarin and `r fig5_h2_supported_by_language[["Spanish"]]` of 18 in Spanish. These findings indicate a consistent overall direction, while showing that some language-specific reductions, especially in Mandarin, remain uncertain.
+
+Detailed estimates for each language are reported in the analysis scripts available in our GitHub repository. Here, we present only Figures S`r supp_number("fig", "fig5-mlu")`–S`r supp_number("fig", "fig5-arousal")` showing the corresponding estimated developmental trajectories for all six CDS measures.
+
+
+\
+```{r fig5-mlu-languages, out.width="100%"}
+knitr::include_graphics(fig5_language_image("MLU"))
+```
+<!-- fig:fig5-mlu -->
+**Figure S`r supp_number("fig", "fig5-mlu")`.** Expected sufficient frequency across five developmental stages for low, medium and high levels of mean length of utterance (MLU), shown separately by language. Lines and points show posterior medians and shaded regions indicate 95% credible intervals; child random effects were set to zero.
+
+
+\
+```{r fig5-word-length-languages, out.width="100%"}
+knitr::include_graphics(fig5_language_image("Word length"))
+```
+<!-- fig:fig5-word-length -->
+**Figure S`r supp_number("fig", "fig5-word-length")`.** Expected sufficient frequency across five developmental stages for low, medium and high levels of word length, shown separately by language. Lines and points show posterior medians and shaded regions indicate 95% credible intervals; child random effects were set to zero.
+
+
+\
+```{r fig5-neighbourhood-languages, out.width="100%"}
+knitr::include_graphics(fig5_language_image("Neighbourhood"))
+```
+<!-- fig:fig5-neighbourhood -->
+**Figure S`r supp_number("fig", "fig5-neighbourhood")`.** Expected sufficient frequency across five developmental stages for low, medium and high levels of phonological neighbourhood density, shown separately by language. Lines and points show posterior medians and shaded regions indicate 95% credible intervals; child random effects were set to zero.
+
+
+\
+```{r fig5-concreteness-languages, out.width="100%"}
+knitr::include_graphics(fig5_language_image("Concreteness"))
+```
+<!-- fig:fig5-concreteness -->
+**Figure S`r supp_number("fig", "fig5-concreteness")`.** Expected sufficient frequency across five developmental stages for low, medium and high levels of concreteness, shown separately by language. Lines and points show posterior medians and shaded regions indicate 95% credible intervals; child random effects were set to zero.
+
+
+\
+```{r fig5-valence-languages, out.width="100%"}
+knitr::include_graphics(fig5_language_image("Valence"))
+```
+<!-- fig:fig5-valence -->
+**Figure S`r supp_number("fig", "fig5-valence")`.** Expected sufficient frequency across five developmental stages for low, medium and high levels of valence, shown separately by language. Lines and points show posterior medians and shaded regions indicate 95% credible intervals; child random effects were set to zero.
+
+
+\
+```{r fig5-arousal-languages, out.width="100%"}
+knitr::include_graphics(fig5_language_image("Arousal"))
+```
+<!-- fig:fig5-arousal -->
+**Figure S`r supp_number("fig", "fig5-arousal")`.** Expected sufficient frequency across five developmental stages for low, medium and high levels of arousal, shown separately by language. Lines and points show posterior medians and shaded regions indicate 95% credible intervals; child random effects were set to zero.
+
+&nbsp;
+
+## Frequency-controlled analyses
+
+```{r fig5-frequency-controlled-load, include=FALSE}
+# Load frequency-controlled Figure 5 outputs. No models are refitted.
+# Reuse fig5_dir and the CSV-parsing helpers defined earlier in S10.
+fig5_fc_dir <- file.path(fig5_dir, "frequency_controlled")
+fig5_fc_prefix <- "fig5_frequency_controlled_85_"
+fig5_fc_dataset_file <- file.path(
+  dirname(fig5_dir),
+  "residualisation",
+  "Fig 5 WL paper data frequency controlled.xlsx"
+)
+
+fig5_fc_required <- paste0(
+  fig5_fc_prefix, c("h1.csv", "h2.csv", "h3.csv", "pooled.png")
+)
+stopifnot(
+  all(file.exists(file.path(fig5_fc_dir, fig5_fc_required))),
+  file.exists(fig5_fc_dataset_file)
+)
+
+# Derive reporting counts directly from the recalculated dataset.
+fig5_fc_data <- readxl::read_excel(fig5_fc_dataset_file)
+stopifnot(
+  "child_sufficient_frequency" %in% names(fig5_fc_data),
+  nrow(fig5_fc_data) == fig5_counts$n_total
+)
+fig5_fc_n_total <- nrow(fig5_fc_data)
+fig5_fc_n_defined <- sum(!is.na(fig5_fc_data$child_sufficient_frequency))
+fig5_fc_n_undefined <- sum(is.na(fig5_fc_data$child_sufficient_frequency))
+fig5_fc_pct_undefined <- 100 * fig5_fc_n_undefined / fig5_fc_n_total
+
+# Import the same H1, H2 and H3 reporting tables as in the original analysis.
+fig5_fc_h1 <- utils::read.csv(
+  file.path(fig5_fc_dir, paste0(fig5_fc_prefix, "h1.csv")),
+  check.names = FALSE, stringsAsFactors = FALSE
+)
+fig5_fc_h2 <- utils::read.csv(
+  file.path(fig5_fc_dir, paste0(fig5_fc_prefix, "h2.csv")),
+  check.names = FALSE, stringsAsFactors = FALSE
+)
+fig5_fc_h3 <- utils::read.csv(
+  file.path(fig5_fc_dir, paste0(fig5_fc_prefix, "h3.csv")),
+  check.names = FALSE, stringsAsFactors = FALSE
+)
+
+stopifnot(
+  nrow(fig5_fc_h1) == 18L,
+  nrow(fig5_fc_h2) == 72L,
+  nrow(fig5_fc_h3) == 18L,
+  all(fig5_h1_columns %in% names(fig5_fc_h1)),
+  all(fig5_h2_columns %in% names(fig5_fc_h2)),
+  all(fig5_h3_columns %in% names(fig5_fc_h3))
+)
+
+# Summarise credible intervals, slopes and reductions for inline reporting.
+fig5_fc_h1_ci <- fig5_ci_limits(fig5_fc_h1[["Slope [95% CrI]"]])
+fig5_fc_h2_ci <- fig5_ci_limits(fig5_fc_h2[["Slope [95% CrI]"]])
+fig5_fc_h3_ci <- fig5_ci_limits(fig5_fc_h3[["Slope contrast [95% CrI]"]])
+
+fig5_fc_h1_n_supported <- sum(fig5_fc_h1_ci[, "upper"] < 0)
+fig5_fc_h1_reductions <- fig5_first_number(
+  fig5_fc_h1[["Reduction [95% CrI]"]]
+)
+fig5_fc_h2_n_negative <- sum(
+  fig5_first_number(fig5_fc_h2[["Slope [95% CrI]"]]) < 0
+)
+fig5_fc_h2_n_supported <- sum(fig5_fc_h2_ci[, "upper"] < 0)
+fig5_fc_h3_supported <- fig5_fc_h3_ci[, "upper"] < 0 |
+  fig5_fc_h3_ci[, "lower"] > 0
+
+# Compare which between-bin contrasts remain supported after control.
+fig5_fc_h3_supported_ids <- paste(
+  fig5_fc_h3$Measure[fig5_fc_h3_supported],
+  fig5_fc_h3$Contrast[fig5_fc_h3_supported],
+  sep = " | "
+)
+fig5_original_h3_supported_ids <- paste(
+  fig5_h3$Measure[fig5_h3_supported],
+  fig5_h3$Contrast[fig5_h3_supported],
+  sep = " | "
+)
+fig5_fc_h3_n_retained <- length(intersect(
+  fig5_fc_h3_supported_ids, fig5_original_h3_supported_ids
+))
+
+# Fail explicitly if the saved results no longer match the interpretation.
+stopifnot(
+  fig5_fc_n_defined + fig5_fc_n_undefined == fig5_fc_n_total,
+  fig5_fc_h1_n_supported == 18L,
+  fig5_fc_h2_n_negative == 72L,
+  fig5_fc_h2_n_supported == 50L,
+  sum(fig5_fc_h3_supported) == 5L,
+  fig5_fc_h3_n_retained == 5L,
+  identical(
+    setdiff(fig5_original_h3_supported_ids, fig5_fc_h3_supported_ids),
+    "Neighbourhood | Low - High"
+  )
+)
+```
+
+To assess whether the developmental patterns were maintained after controlling for word frequency, we residualised each CDS measure against log word frequency using separate linear regressions for each language and measure, with child identity included as a fixed effect. For each child and measure, words were reassigned to approximately equal-sized low, medium and high levels based on their residuals. We then recalculated sufficient frequency under the 85% criterion for these new groups. The resulting dataset contained `r formatC(fig5_fc_n_total, format = "d", big.mark = ",")` observations, of which `r formatC(fig5_fc_n_defined, format = "d", big.mark = ",")` had defined sufficient frequency values; `r formatC(fig5_fc_n_undefined, format = "d", big.mark = ",")` (`r sprintf("%.1f", fig5_fc_pct_undefined)`%) were undefined and excluded. We repeated the same six hierarchical Bayesian Negative Binomial models and posterior comparisons described above using this dataset. Below, we provide a narrative summary of the results. Detailed numerical results, diagnostics and language-specific developmental trajectories are available in the analysis scripts in our GitHub repository. 
+
+Figure S`r supp_number("fig", "fig5-frequency-controlled-pooled")` shows the frequency-controlled pooled developmental trajectories. All `r fig5_fc_h1_n_supported` of 18 developmental slopes were negative, with 95% credible intervals below zero; posterior median reductions ranged from `r sprintf("%.1f", min(fig5_fc_h1_reductions))`% to `r sprintf("%.1f", max(fig5_fc_h1_reductions))`%. The between-level contrasts were also broadly maintained: `r fig5_fc_h3_n_retained` of the `r sum(fig5_h3_supported)` originally supported contrasts retained 95% credible intervals excluding zero. Reductions remained steeper for high than low or medium word length, and for low or medium than high concreteness; medium neighbourhood density also declined more steeply than high. The low–high neighbourhood density contrast remained negative, but its 95% credible interval now included zero. Similarly, all `r fig5_fc_h2_n_negative` of 72 language-specific posterior median slopes were negative, although only `r fig5_fc_h2_n_supported` had 95% credible intervals entirely below zero (language-specific developmental trajectories are available in the analysis scripts in our GitHub repository).
+
+\
+```{r fig5-frequency-controlled-pooled, out.width="100%"}
+knitr::include_graphics(
+  file.path(fig5_fc_dir, paste0(fig5_fc_prefix, "pooled.png"))
+)
+```
+<!-- fig:fig5-frequency-controlled-pooled -->
+**Figure S`r supp_number("fig", "fig5-frequency-controlled-pooled")`.** Bayesian model-estimated changes in expected sufficient frequency after controlling for word frequency. Low, medium and high levels were reconstructed from frequency-residualised CDS measures, and sufficient frequency was recalculated under the 85% criterion. Lines and points show posterior medians across five developmental stages, pooled with equal weight across English, German, Mandarin and Spanish; shaded regions indicate 95% credible intervals. All random effects were set to zero.
+
+&nbsp;
+
+<!-- sec:fig7-analysis -->
+# S`r supp_number("sec", "fig7-analysis")`. Analyses associated with Figure 7
+
+```{r fig7-load-results, include=FALSE}
+# Load saved reporting objects; no models are refitted.
+fig7_candidates <- c(
+  "objects/fig7/report",
+  "r_project/objects/fig7/report",
+  "../r_project/objects/fig7/report"
+)
+
+fig7_required <- c(
+  "fig7_reporting_results.rds",
+  "fig7_model_comparison.csv",
+  "fig7_trajectories.png"
+)
+
+fig7_available <- vapply(fig7_candidates, function(path) {
+  all(file.exists(file.path(path, fig7_required)))
+}, logical(1))
+
+if (!any(fig7_available)) {
+  stop("Figure 7 reporting files not found. Run fig7_analysis.R ",
+       "and check the Rmd working directory (objects/fig7/report).")
+}
+
+fig7_dir <- fig7_candidates[which(fig7_available)[1]]
+fig7_report <- readRDS(file.path(fig7_dir, "fig7_reporting_results.rds"))
+fig7_counts <- fig7_report$counts
+fig7_results <- fig7_report$contrasts
+fig7_comparison <- utils::read.csv(
+  file.path(fig7_dir, "fig7_model_comparison.csv"),
+  check.names = FALSE, stringsAsFactors = FALSE
+)
+
+fig7_selected <- fig7_comparison[fig7_comparison$selected, , drop = FALSE]
+fig7_supported <- ifelse(
+  fig7_results$predicted_direction == "increase",
+  fig7_results$delta_l95 > 0,
+  fig7_results$delta_u95 < 0
+)
+fig7_in_direction <- ifelse(
+  fig7_results$predicted_direction == "increase",
+  fig7_results$delta_median > 0,
+  fig7_results$delta_median < 0
+)
+
+fig7_english_mlu <- fig7_results[
+  fig7_results$hypothesis == "H1a" & fig7_results$language == "English",
+  , drop = FALSE
+]
+fig7_phone_model <- fig7_selected[
+  fig7_selected$measure == "Word length (in phones)", , drop = FALSE
+]
+
+# Verify that saved outputs remain consistent with the narrative.
+stopifnot(
+  fig7_counts$n_observations == fig7_counts$n_dyads *
+    fig7_counts$n_stages * fig7_counts$n_measures,
+  nrow(fig7_results) == 16L,
+  all(table(fig7_results$hypothesis) == 4L),
+  !anyDuplicated(fig7_results[c("measure", "language")]),
+  all(is.finite(fig7_results$p_predicted_direction)),
+  all(fig7_results$p_predicted_direction >= 0 &
+        fig7_results$p_predicted_direction <= 1),
+  nrow(fig7_comparison) == 12L,
+  nrow(fig7_selected) == 4L,
+  all(fig7_selected$loo_rank == 1L),
+  all(fig7_comparison$loo_ok),
+  all(fig7_report$diagnostics$diagnostics_ok),
+  all(fig7_in_direction),
+  sum(fig7_supported) == 15L,
+  nrow(fig7_english_mlu) == 1L,
+  fig7_english_mlu$delta_l95 <= 0,
+  fig7_english_mlu$delta_u95 >= 0,
+  nrow(fig7_phone_model) == 1L,
+  fig7_phone_model$ppc_coverage_Mean ==
+    min(fig7_selected$ppc_coverage_Mean),
+  identical(
+    unname(setNames(fig7_selected$time_function, fig7_selected$measure)[
+      c("MLU (in words)", "MLU (in chunks)",
+        "Word length (in phones)", "Word length (in chunks)")
+    ]),
+    c("linear", "reciprocal", "logarithmic", "reciprocal")
+  )
+)
+
+# Report the ELPD advantage over the next-best model.
+fig7_loo_advantage <- function(measure) {
+  runner_up <- fig7_comparison[
+    fig7_comparison$measure == measure & fig7_comparison$loo_rank == 2L,
+    , drop = FALSE
+  ]
+  stopifnot(nrow(runner_up) == 1L,
+            is.finite(runner_up$elpd_diff),
+            is.finite(runner_up$se_diff),
+            runner_up$elpd_diff <= 0)
+  sprintf("%.1f, SE = %.1f", -runner_up$elpd_diff, runner_up$se_diff)
+}
+
+# Format posterior summaries and derive values for inline reporting.
+fig7_interval <- function(estimate, lower, upper, digits = 1) {
+  template <- sprintf("%%+.%df [%%.%df, %%.%df]", digits, digits, digits)
+  sprintf(template, estimate, lower, upper)
+}
+
+fig7_prob <- function(p) {
+  labels <- sprintf("%.3f", p)
+  labels[p >= 0.9995] <- ">0.999"
+  labels
+}
+
+fig7_pct_range <- function(hypothesis) {
+  values <- abs(fig7_results$pct_change_median[
+    fig7_results$hypothesis == hypothesis
+  ])
+  sprintf("%.1f%% to %.1f%%", min(values), max(values))
+}
+```
+
+## Statistical approach and model validation
+
+We analysed `r formatC(fig7_counts$n_observations, format = "d", big.mark = ",")` observations from `r fig7_counts$n_dyads` caregiver–child dyads across `r fig7_counts$n_languages` languages, with `r fig7_counts$n_measures` measures recorded at each of `r fig7_counts$n_stages` developmental stages. We fitted separate hierarchical Bayesian shifted lognormal regressions for each measure, fixing the shift to 1 to respect the theoretical lower bound. We compared linear, logarithmic and reciprocal developmental functions on the log(measure value − 1) scale; the reciprocal function was introduced following posterior predictive checks of the initial linear and logarithmic models. All models included stage, language and their interaction as fixed effects, with correlated child-specific random intercepts and slopes for the stage predictor. Stage predictors were centred and scaled across the ten stages. Measure-specific regularising priors were specified.
+
+Prior predictive checks and MCMC diagnostics were satisfactory. For the selected models, posterior predictive checks generally reproduced observed means and standard deviations, although the model for word length in phones showed some discrepancies in developmental means (only `r sprintf("%.1f", fig7_phone_model$ppc_coverage_Mean)`% of observed means fell within their 90% posterior predictive intervals). We nevertheless retained this model because it showed the best predictive performance and reproduced the observed developmental means more closely than the alternative models. Details of these diagnostics are available in the analysis scripts in our GitHub repository.
+
+Predictive performance was compared using observation-level PSIS-LOO, with exact LOO refits for `r sum(fig7_comparison$n_exact_reloo)` observation–model combinations with problematic Pareto-k values, resolving all such issues. The models with the highest expected log predictive density (ELPD) were linear for MLU in words ($\Delta$ELPD = `r fig7_loo_advantage("MLU (in words)")`), logarithmic for word length in phones ($\Delta$ELPD = `r fig7_loo_advantage("Word length (in phones)")`), and reciprocal for both MLU in chunks ($\Delta$ELPD = `r fig7_loo_advantage("MLU (in chunks)")`) and word length in chunks ($\Delta$ELPD = `r fig7_loo_advantage("Word length (in chunks)")`). Each difference is relative to the next-best model, with its corresponding standard error. Results below refer to these selected models.
+
+## Developmental changes in word and utterance length
+
+For each measure and language, we estimated expected values across the ten stages with child-specific random effects set to zero (Figure S`r supp_number("fig", "fig7-trajectories")`). Absolute and percentage changes from stage 1 to stage 10 were calculated on the original response scale within each posterior draw, together with the posterior probability of change in the predicted direction (Table S`r supp_number("tab", "fig7-developmental-contrasts")`).
+
+As shown in Table S`r supp_number("tab", "fig7-developmental-contrasts")`, estimated MLU in words and word length in phones increased across all four languages. Posterior median increases in word length in phones ranged from `r fig7_pct_range("H1b")`, with 95% credible intervals above zero in every language. Evidence for an increase in MLU in words was weaker for English (posterior P = `r fig7_prob(fig7_english_mlu$p_predicted_direction)`), the only language for which the 95% credible interval for this change included zero.
+
+Both chunk-based measures decreased across all four languages, with 95% credible intervals below zero in every case. Posterior median reductions ranged from `r fig7_pct_range("H2a")` for MLU in chunks and from `r fig7_pct_range("H2b")` for word length in chunks. The selected reciprocal models indicated larger reductions at earlier stages, followed by progressively smaller reductions at later stages (Figure S`r supp_number("fig", "fig7-trajectories")`). These results are consistent with the descriptive pattern reported in Figure 7 of the main manuscript.
+
+\
+```{r fig7-trajectories, out.width="100%"}
+knitr::include_graphics(
+  file.path(fig7_dir, "fig7_trajectories.png")
+)
+```
+<!-- fig:fig7-trajectories -->
+**Figure S`r supp_number("fig", "fig7-trajectories")`.** Bayesian model-estimated developmental trajectories for mean length of utterance (MLU) and word length across ten stages, shown separately by language. Lines show posterior median expected values and shaded regions indicate 95% credible intervals. Child-specific random effects were set to zero.
+
+<!-- tab:fig7-developmental-contrasts -->
+\
+**Table S`r supp_number("tab", "fig7-developmental-contrasts")`.**\
+Language-specific developmental changes in word and utterance length. Expected lengths at stages 1 and 10 are posterior medians on the original response scale. Absolute and percentage changes are calculated within posterior draws and reported as posterior medians with 95% credible intervals in brackets. Posterior P denotes the probability of an increase for MLU in words and word length in phones, and of a decrease for both chunk-based measures.
+
+```{r fig7-developmental-table, results='asis'}
+fig7_effect_table <- data.frame(
+  Measure = fig7_results$measure,
+  Language = as.character(fig7_results$language),
+  "Expected length (1 → 10)" = sprintf(
+    "%.2f → %.2f", fig7_results$stage1_median, fig7_results$stage10_median
+  ),
+  Change = fig7_interval(
+    fig7_results$delta_median, fig7_results$delta_l95,
+    fig7_results$delta_u95, digits = 3
+  ),
+  "Change (%)" = fig7_interval(
+    fig7_results$pct_change_median, fig7_results$pct_change_l95,
+    fig7_results$pct_change_u95
+  ),
+  "Posterior P" = fig7_prob(fig7_results$p_predicted_direction),
+  check.names = FALSE
+)
+
+knitr::kable(
+  fig7_effect_table,
+  format = "pipe",
+  align = c("l", "l", "c", "c", "c", "c")
+)
+```
+
+&nbsp;
+
+<!-- sec:semantic-analysis -->
+# S`r supp_number("sec", "semantic-analysis")`. Analyses of semantic contributions to sufficient frequency
+
+```{r semantic-load-results, include=FALSE}
+# Load saved reporting objects; no models are refitted.
+semantic_candidates <- c(
+  "objects/semantic/report",
+  "r_project/objects/semantic/report",
+  "../r_project/objects/semantic/report"
+)
+
+semantic_required <- c(
+  "semantic_results.rds",
+  "semantic_sample.rds"
+)
+
+semantic_available <- vapply(semantic_candidates, function(path) {
+  all(file.exists(file.path(path, semantic_required)))
+}, logical(1))
+
+if (!any(semantic_available)) {
+  stop(
+    "Semantic reporting files not found. Run the reporting code in ",
+    "semantic_analysis.R and check the Rmd working directory ",
+    "(objects/semantic/report)."
+  )
+}
+
+semantic_dir <- semantic_candidates[which(semantic_available)[1]]
+semantic_sample <- readRDS(file.path(semantic_dir, "semantic_sample.rds"))
+semantic_report <- readRDS(file.path(semantic_dir, "semantic_results.rds"))
+
+semantic_r2 <- semantic_report$nakagawa_summary
+semantic_contrasts <- semantic_report$nakagawa_contrast_summary
+
+semantic_models <- c("M0", "M1", "M2", "M3")
+semantic_hypotheses <- c("H1", "H2a", "H2b", "H2c")
+
+# Derive sample counts and posterior draw counts.
+semantic_n_observations <- sum(semantic_sample$n_observations)
+semantic_n_children <- sum(semantic_sample$n_children)
+semantic_n_words <- sum(semantic_sample$n_words)
+semantic_n_languages <- nrow(semantic_sample)
+
+semantic_draw_counts <- table(semantic_report$nakagawa_draws$model)
+
+# Check that the saved outputs remain consistent with the narrative.
+stopifnot(
+  identical(as.character(semantic_sample$language),
+            c("English", "German", "Mandarin", "Spanish")),
+  semantic_n_observations == 12741L,
+  semantic_n_children == 47L,
+  semantic_n_words == 4118L,
+  nrow(semantic_r2) == 8L,
+  setequal(semantic_r2$model, semantic_models),
+  setequal(semantic_r2$measure, c("R2_marginal", "R2_conditional")),
+  !anyDuplicated(semantic_r2[c("model", "measure")]),
+  all(is.finite(semantic_r2$median)),
+  setequal(names(semantic_draw_counts), semantic_models),
+  all(semantic_draw_counts == 8000L),
+  nrow(semantic_contrasts) == 4L,
+  !anyDuplicated(semantic_contrasts$hypothesis),
+  setequal(semantic_contrasts$hypothesis, semantic_hypotheses),
+  all(is.finite(as.matrix(semantic_contrasts[
+    c("median", "lower", "upper", "prob_positive")
+  ]))),
+  all(semantic_contrasts$lower > 0),
+  all(semantic_contrasts$lower <= semantic_contrasts$median),
+  all(semantic_contrasts$median <= semantic_contrasts$upper),
+  all(semantic_contrasts$prob_positive >= 0 &
+        semantic_contrasts$prob_positive <= 1)
+)
+
+semantic_n_draws <- as.integer(semantic_draw_counts[1])
+
+# Order contrasts and assign descriptive labels.
+semantic_contrasts <- semantic_contrasts[
+  match(semantic_hypotheses, semantic_contrasts$hypothesis),
+  , drop = FALSE
+]
+
+semantic_contrast_labels <- c(
+  H1 = "CLASSIC vs baseline",
+  H2a = "Semantics vs baseline",
+  H2b = "Semantics beyond CLASSIC",
+  H2c = "CLASSIC beyond semantics"
+)
+
+# Check the descriptive comparison between incremental contributions.
+stopifnot(
+  semantic_contrasts$median[2] > semantic_contrasts$median[1],
+  semantic_contrasts$median[3] > semantic_contrasts$median[4]
+)
+
+semantic_prob <- function(p) {
+  labels <- sprintf("%.3f", p)
+  labels[p >= 0.9995] <- ">0.999"
+  labels
+}
+```
+
+## Statistical approach and model validation
+
+We analysed `r formatC(semantic_n_observations, format = "d", big.mark = ",")` child–word observations, comprising `r formatC(semantic_n_words, format = "d", big.mark = ",")` distinct language-specific word forms from `r semantic_n_children` children across `r semantic_n_languages` languages. Given the overdispersion of repetition counts, we fitted hierarchical Bayesian negative binomial regressions with a log link, modelling child repetitions minus 1. A common shape parameter across languages was estimated within each model.
+
+We fitted four models: a baseline model including language, two models extending the baseline with either CLASSIC repetitions or semantic predictors, and a full model including both. CLASSIC repetitions were log-transformed and standardised across all observations, whereas semantic predictors (concreteness, arousal and valence) were standardised within each language across unique word forms. All models included cross-classified random intercepts for child and word form, child-specific random slopes for each included continuous predictor and, where applicable, word-specific random slopes for CLASSIC repetitions. Correlations between random effects were fixed to zero. Weakly informative, regularising priors were specified.
+
+We compared full models using untransformed and log-transformed CLASSIC repetitions. The log-transformed specification was selected based on posterior predictive checks, as the untransformed specification generated excessively large upper-tail predictions despite stronger regularisation of its fixed-effect coefficient and random-slope standard deviations.
+
+Prior predictive checks were conducted for both candidate full models, and MCMC diagnostics were satisfactory for all four retained models. Conditional posterior predictive checks generally reproduced the observed distributions, although the models tended to overestimate the proportion of counts equal to one and underestimate some upper-tail quantiles. The full model also overestimated mean repetitions for word forms represented by only one child. Nevertheless, we retained the model specifications and all observations, given their generally adequate predictive fit (see the analysis scripts in our GitHub repository).
+
+## Variance decomposition
+
+We used Nakagawa's marginal and conditional $R^2$ rather than the standard Bayesian $R^2$ implemented in *brms* to explicitly decompose variance into fixed-effect, random-effect and observation-level components [@nakagawa2013; @johnson2014; @nakagawa2017]. The decomposition was performed on the log-link scale for each of the `r formatC(semantic_n_draws, format = "d", big.mark = ",")` posterior draws per model:
+
+$$
+V_{\text{total}} = V_{\text{fixed}} + V_{\text{random}} + V_{\text{observation}}
+$$
+
+$$
+R^2_{\text{marginal}} = \frac{V_{\text{fixed}}}{V_{\text{total}}},
+\qquad
+R^2_{\text{conditional}} = \frac{V_{\text{fixed}} + V_{\text{random}}}{V_{\text{total}}}
+$$
+
+Fixed-effect variance was calculated as the variance of fixed-effects linear predictions across observed child–word profiles. Random-effect variance was calculated by averaging the combined contributions of child- and word-level random intercepts and slopes across the same profiles. Observation-level variance was estimated using the negative binomial trigamma approximation:
+
+$$
+V_{\text{observation}} = \psi_1\left(\frac{1}{1/\mu + 1/\theta}\right)
+$$
+
+where $\psi_1$ is the trigamma function, $\theta$ is the negative binomial shape parameter and $\mu$ is the expected number of shifted child repetitions, averaged across observed profiles after integrating over the Gaussian random effects. Each child–word observation received equal weight.
+
+As shown in Table 2 of the main manuscript, marginal $R^2$ increased with the inclusion of CLASSIC and semantic predictors, whereas conditional $R^2$ remained relatively stable. This pattern is consistent with the added predictors accounting for some of the variation otherwise represented by random effects.
+
+## Contributions of model repetitions and semantic properties
+
+To quantify the incremental contributions of CLASSIC repetitions and semantic properties, we calculated differences in marginal $R^2$ between models, independently pairing posterior draws from the separately fitted models. Differences were expressed in percentage points. These contrasts quantify changes in explained variance between model specifications rather than an exact partition of unique and shared variance, as random-effects structures, dispersion and total variances may differ across models.
+
+<!-- tab:semantic-contrasts -->
+\
+**Table S`r supp_number("tab", "semantic-contrasts")`.**\
+Incremental contributions of CLASSIC repetitions and semantic properties to marginal $R^2$. All models include language. Values are posterior median differences in marginal $R^2$, expressed in percentage points (pp), with 95% credible intervals in brackets. Posterior P indicates the probability of a positive difference.
+
+```{r semantic-contrasts-table, results='asis'}
+semantic_contrast_table <- data.frame(
+  Contrast = unname(
+    semantic_contrast_labels[semantic_contrasts$hypothesis]
+  ),
+  "Difference (pp)" = sprintf(
+    "%.2f [%.2f, %.2f]",
+    semantic_contrasts$median,
+    semantic_contrasts$lower,
+    semantic_contrasts$upper
+  ),
+  "Posterior P" = semantic_prob(semantic_contrasts$prob_positive),
+  check.names = FALSE
+)
+
+knitr::kable(
+  semantic_contrast_table,
+  format = "pipe",
+  align = c("l", "c", "c")
+)
+```
+
+&nbsp;
+
+As shown in Table S`r supp_number("tab", "semantic-contrasts")`, both CLASSIC repetitions and semantic properties accounted for additional variance relative to the baseline model and beyond one another. All four contrasts had 95% credible intervals above zero (posterior probabilities ≥ `r semantic_prob(min(semantic_contrasts$prob_positive))`). These findings support the complementary contributions of model repetitions and semantic properties to explaining children's sufficient frequency.
+
+
+
+# References
+
+<!--
+Remove nocite before submission to include only cited works.
+-->
+
+::: {#refs}
+:::

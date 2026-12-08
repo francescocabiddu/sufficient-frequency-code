@@ -18,6 +18,7 @@ library(tidyverse)
 library(readxl)
 library(brms)
 library(cmdstanr)
+library(flextable)
 
 
 #### ---- 1. Import and validate data ---- ####
@@ -1748,3 +1749,100 @@ saveRDS(
   ),
   file.path(semantic_results_dir, "semantic_results.rds")
 )
+
+# Save sample composition for the Supplementary Materials.
+saveRDS(
+  sample_summary,
+  file.path(semantic_results_dir, "semantic_sample.rds")
+)
+
+#### ---- 12. Format specific objects for paper ---- ####
+
+nakagawa_table <- nakagawa_summary %>%
+  mutate(
+    model = recode(
+      model,
+      M0 = "Language",
+      M1 = "Language + Model repetitions",
+      M2 = "Language + Semantics",
+      M3 = "Language + Model repetitions + Semantics"
+    ),
+    measure = recode(
+      measure,
+      R2_marginal = "Marginal R² (%)",
+      R2_conditional = "Conditional R² (%)"
+    ),
+    estimate = sprintf(
+      "%.2f [%.2f, %.2f]",
+      median, lower, upper
+    )
+  ) %>%
+  select(model, measure, estimate) %>%
+  pivot_wider(
+    names_from = measure,
+    values_from = estimate
+  ) %>%
+  rename(`Fixed effects` = model) %>%
+  select(
+    `Fixed effects`,
+    `Marginal R² (%)`,
+    `Conditional R² (%)`
+  )
+
+print(nakagawa_table, width = Inf)
+
+nakagawa_word_table <- flextable(nakagawa_table) %>%
+  theme_booktabs() %>%
+  font(fontname = "Times New Roman", part = "all") %>%
+  fontsize(size = 12, part = "all") %>%
+  bold(part = "header") %>%
+  align(j = 1, align = "left", part = "all") %>%
+  align(j = 2:3, align = "center", part = "all") %>%
+  fontsize(size = 10, part = "footer") %>%
+  autofit()
+
+nakagawa_word_table
+
+coefficient_table <- coefficient_summary %>%
+  filter(!startsWith(predictor, "language")) %>%
+  mutate(
+    predictor = recode(
+      predictor,
+      classic_c = "Model repetitions",
+      concreteness_c = "Concreteness",
+      arousal_c = "Arousal",
+      valence_c = "Valence"
+    ),
+    coefficient = sprintf(
+      "%.3f [%.3f, %.3f]",
+      Estimate, Q2.5, Q97.5
+    ),
+    expected_repetitions = sprintf(
+      "%.2f, %.2f",
+      expected_low, expected_high
+    ),
+    percentage = sprintf(
+      "%.2f [%.2f, %.2f]",
+      pct_change, pct_lower, pct_upper
+    )
+  ) %>%
+  select(
+    Predictor = predictor,
+    `β [95% CrI]` = coefficient,
+    `Expected repetitions\n(−0.5, +0.5 SD)` = expected_repetitions,
+    `Change (%) [95% CrI]` = percentage
+  )
+
+print(coefficient_table, width = Inf)
+
+coefficient_word_table <- flextable(coefficient_table) %>%
+  theme_booktabs() %>%
+  font(fontname = "Times New Roman", part = "all") %>%
+  fontsize(size = 12, part = "all") %>%
+  bold(part = "header") %>%
+  align(j = 1, align = "left", part = "all") %>%
+  align(j = 2:4, align = "center", part = "all") %>%
+  line_spacing(space = 1, part = "all") %>%
+  autofit()
+
+coefficient_word_table

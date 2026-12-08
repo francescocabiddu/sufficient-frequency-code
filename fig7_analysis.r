@@ -1797,3 +1797,21 @@ saveRDS(
   file.path(fig7_report_dir, "fig7_trajectories_data.rds")
 )
 
+## ---- Save additional reporting objects for supplementary materials ---- ##
+
+fig7_reporting_results <- list(
+  counts = list(
+    n_observations = nrow(fig7_data),
+    n_dyads = n_distinct(fig7_data$child_id),
+    n_languages = n_distinct(fig7_data$language),
+    n_stages = n_distinct(fig7_data$stage),
+    n_measures = n_distinct(fig7_data$measure)
+  ),
+  contrasts = fig7_language_contrasts,
+  diagnostics = fig7_diagnostics
+)
+
+saveRDS(
+  fig7_reporting_results,
+  file.path(fig7_report_dir, "fig7_reporting_results.rds")
+)
