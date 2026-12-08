@@ -2,6 +2,8 @@
 
 **Authors:** Gary Jones, Francesco Cabiddu and Caroline Rowland
 
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24987684.svg)](https://doi.org/10.5281/zenodo.24987684)
+
 This repository contains the datasets, statistical analysis scripts and supplementary materials associated with the paper.
 
 ## 1. Repository contents
@@ -61,3 +63,17 @@ Once the R package environment has been restored and the `objects/` folder is in
 2. Select **Knit → Knit to Word**.
 
 This generates `supplementary_materials_part2.docx` using the saved analysis results, without requiring the statistical models to be refitted.
+
+## 6. How to cite
+
+If you use the datasets, analysis scripts, supplementary materials or saved analysis objects, please cite the accompanying paper and the relevant research archives.
+
+### Analysis code, datasets and supplementary materials
+
+Cabiddu, F., Jones, G., & Rowland, C. (2026a). *francescocabiddu/sufficient-frequency-code: Initial release – Analysis and reproducibility materials* (Version v1.0.0) [Computer software]. Zenodo. https://doi.org/10.5281/zenodo.24987684
+
+### Saved analysis objects
+
+Cabiddu, F., Jones, G., & Rowland, C. (2026b). *How much is enough? Processing efficiency reduces the repetitions needed for word learning – Saved analysis objects* (Version 1.0.0) [Data set]. Zenodo. https://doi.org/10.5281/zenodo.24987362
+
+Both Zenodo archives are available under the [Creative Commons Attribution 4.0 International (CC BY 4.0)](https://creativecommons.org/licenses/by/4.0/) licence.
