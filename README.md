@@ -11,7 +11,7 @@ This repository contains the datasets, statistical analysis scripts and suppleme
 - **`R/`:** Shared helper functions.
 - **`renv.lock` and `renv/`:** R package dependency management for reproducibility.
 - **`r_project.Rproj`:** RStudio project file.
-- **`supplementary_materials_part1.docx`:** Supplementary Materials (Sections S1–S6).
+- **`supplementary_materials_part1.docx`:** Supplementary Materials (Sections S1–S6; forthcoming).
 - **`supplementary_materials_part2.Rmd`:** R Markdown source for the statistical Supplementary Materials.
 - **`supplementary_materials_part2.docx`:** Rendered statistical Supplementary Materials (Sections S7–S12).
 - **`references.bib`, `apa.csl` and `supplementary_reference.docx`:** Bibliography and formatting files used to generate the statistical Supplementary Materials.
@@ -27,11 +27,13 @@ This repository contains the datasets, statistical analysis scripts and suppleme
 
 Due to their size, fitted statistical models, intermediate datasets and saved analysis outputs are archived separately on Zenodo.
 
-**Zenodo archive:** DOI TO BE ADDED
+**Zenodo archive (Version 1.0.0):** https://doi.org/10.5281/zenodo.24987362
 
-Download `objects.zip` from Zenodo and extract it into the root directory of this project, so that the `objects/` folder is located alongside `r_project.Rproj` and `renv.lock`.
+Download `objects.zip` (3.6 GB) from Zenodo and extract it into the root directory of this project, so that the `objects/` folder is located alongside `r_project.Rproj` and `renv.lock`.
 
 The saved objects allow users to reuse fitted Bayesian models and previously generated results, avoiding computationally expensive model refitting.
+
+The archive is available under the Creative Commons Attribution 4.0 International (CC BY 4.0) licence.
 
 ## 4. Statistical analyses
 
